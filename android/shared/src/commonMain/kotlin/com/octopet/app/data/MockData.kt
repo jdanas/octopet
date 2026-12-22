@@ -19,21 +19,7 @@ object MockData {
         issues = 27,
         prsThisMonth = 5,
         issuesThisMonth = 3,
-    )
-
-    val goals = listOf(
-        Goal("weekly_commits", "Weekly commits",  target = 40, current = 38, unit = "commits", period = "this week"),
-        Goal("streak_goal",    "Streak goal",     target = 30, current = 23, unit = "days",    period = "current"),
-        Goal("monthly_prs",    "Pull requests",   target = 8,  current = 5,  unit = "PRs",     period = "this month"),
-        Goal("review_goal",    "Code reviews",    target = 15, current = 9,  unit = "reviews", period = "this month"),
-    )
-
-    val activity = listOf(
-        ActivityItem(ActivityKind.COMMIT, "mobile-app",   "fix: race condition in auth flow",   "2h"),
-        ActivityItem(ActivityKind.PR,     "mobile-app",   "Add biometric login support",         "4h"),
-        ActivityItem(ActivityKind.COMMIT, "design-sys",   "chore: update tokens to v2",          "6h"),
-        ActivityItem(ActivityKind.ISSUE,  "api-gateway",  "Rate limiter drops requests under load", "1d"),
-        ActivityItem(ActivityKind.COMMIT, "api-gateway",  "refactor: extract middleware",         "1d"),
+        reviewsThisMonth = 9,
     )
 
     /** 53 weeks × 7 days of seeded contribution counts (matches the JS prototype). */

@@ -30,6 +30,9 @@ class MainViewModelTest {
         override suspend fun petProfile(username: String) = pets[username]
         override suspend fun saveCredentials(username: String, token: String) { this.token = token }
         override suspend fun savePetProfile(username: String, profile: PetProfile) { pets[username] = profile }
+        var goals: List<Goal>? = null
+        override suspend fun goals(username: String) = goals
+        override suspend fun saveGoals(username: String, goals: List<Goal>) { this.goals = goals }
         override suspend fun signOut() { token = null }
     }
 
@@ -98,6 +101,22 @@ class MainViewModelTest {
         assertTrue(loaded(1)(state))
     }
 
+    @Test fun goalsAreRemembered() = onMain {
+        val vm = MainViewModel(store, http, clock)
+        assertEquals(DEFAULT_GOALS, vm.until(loaded(1)).goals)
+        vm.setGoals(DEFAULT_GOALS.with(Goal(GoalKind.STREAK, 5)))
+        val again = MainViewModel(store, http, clock).until(loaded(2)).goals
+        assertEquals(DEFAULT_GOALS.map { it.kind }, again.map { it.kind })
+        assertEquals(5, again.single { it.kind == GoalKind.STREAK }.target)
+    }
+
+    @Test fun savedGoalsSurviveUnknownKinds() {
+        val goals = DEFAULT_GOALS.with(Goal(GoalKind.MONTH_REVIEWS, 12))
+        assertEquals(goals, decodeGoals(goals.encode()))
+        assertEquals(emptyList(), decodeGoals(emptyList<Goal>().encode()))
+        assertEquals(listOf(Goal(GoalKind.STREAK, 7)), decodeGoals("STREAK=7,FROM_THE_FUTURE=3,MONTH_PRS=0"))
+    }
+
     @Test fun revokedAccessOffersSignInAndKeepsThePet() = onMain {
         val vm = MainViewModel(store, http, clock)
         vm.until(loaded(1))
@@ -112,5 +131,5 @@ private fun contributions(login: String, total: Int) = """
 {"data":{"viewer":{"name":null,"login":"$login","createdAt":"2023-03-09T10:00:00Z","contributionsCollection":{
   "totalCommitContributions":0,"totalPullRequestContributions":0,"totalIssueContributions":0,
   "contributionCalendar":{"totalContributions":$total,"weeks":[]}},
-  "thisMonth":{"totalPullRequestContributions":0,"totalIssueContributions":0}}}}
+  "thisMonth":{"totalPullRequestContributions":0,"totalIssueContributions":0,"totalPullRequestReviewContributions":0}}}}
 """

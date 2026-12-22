@@ -14,6 +14,9 @@ import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
@@ -64,6 +67,7 @@ private val QUERY = """
         thisMonth: contributionsCollection(from: ${"$"}monthFrom, to: ${"$"}monthTo) {
           totalPullRequestContributions
           totalIssueContributions
+          totalPullRequestReviewContributions
         }
       }
     }
@@ -85,6 +89,7 @@ data class GitHubData(
     // Opened since the 1st of the current calendar month, in the device time zone.
     val prsThisMonth: Int,
     val issuesThisMonth: Int,
+    val reviewsThisMonth: Int,
     val grid: List<List<Int>>,
     val recentActivity: List<ActivityItem> = emptyList(),
     // Sum of contributions made on/after the user's Octopet sign-up date.
@@ -224,6 +229,7 @@ suspend fun fetchGitHubData(
                     issues             = collection.primitive("totalIssueContributions").int,
                     prsThisMonth       = thisMonth.primitive("totalPullRequestContributions").int,
                     issuesThisMonth    = thisMonth.primitive("totalIssueContributions").int,
+                    reviewsThisMonth   = thisMonth.primitive("totalPullRequestReviewContributions").int,
                     grid               = weeks.map { days -> days.map { it.primitive("contributionCount").int } },
                     recentActivity     = fetchRecentActivity(loginName, token, http),
                     // Contributions made on/after the Octopet sign-up date — historical commits don't count.
@@ -253,13 +259,17 @@ internal suspend fun fetchDays(token: String, years: List<Int>, http: HttpClient
 
 // ── Recent activity via REST Events API ─────────────────────────────────────
 
+private const val ACTIVITY_SHOWN = 3
+// GitHub also reports edits, labels and assignments, which aren't news.
+private val SHOWN_ACTIONS = setOf("opened", "reopened", "closed", "merged")
+
 internal suspend fun fetchRecentActivity(
     username: String,
     token: String,
     http: HttpClient = client,
 ): List<ActivityItem> {
     return try {
-        val response = http.get("https://api.github.com/users/$username/events?per_page=30") {
+        val response = http.get("https://api.github.com/users/$username/events?per_page=100") {
             bearerAuth(token)
             accept(ContentType("application", "vnd.github+json"))
         }
@@ -267,32 +277,73 @@ internal suspend fun fetchRecentActivity(
 
         val now = Clock.System.now()
         Json.parseToJsonElement(response.bodyAsText()).jsonArray
-            .mapNotNull { activityItem(it.jsonObject, now) }
-            .take(5)
+            .mapNotNull { activityEvent(it.jsonObject) }
+            // Opening and merging a pull request are two events, but one line is enough.
+            .distinctBy { it.detailUrl ?: it }
+            .take(ACTIVITY_SHOWN)
+            .let { events ->
+                coroutineScope { events.map { async { it.toItem(token, http, now) } }.awaitAll() }
+            }
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) { emptyList() }
 }
 
-private fun activityItem(event: JsonObject, now: Instant): ActivityItem? {
-    val repo    = event.objOrNull("repo")?.stringOrNull("name")?.substringAfter("/") ?: return null
-    val payload = event.objOrNull("payload") ?: return null
-    val timeAgo = relativeTime(event.stringOrNull("created_at").orEmpty(), now)
+/** An event before its text is known, because GitHub leaves titles and commit messages out of events. */
+private data class ActivityEvent(
+    val kind: ActivityKind,
+    val repo: String,
+    val text: String?,
+    val fallback: String,
+    val detailUrl: String?,
+    val createdAt: String,
+) {
+    suspend fun toItem(token: String, http: HttpClient, now: Instant) = ActivityItem(
+        kind    = kind,
+        repo    = repo.substringAfter("/"),
+        message = text ?: detailUrl?.let { fetchText(it, token, http) } ?: fallback,
+        timeAgo = relativeTime(createdAt, now),
+    )
 
+    private suspend fun fetchText(url: String, token: String, http: HttpClient): String? = try {
+        val response = http.get(url) {
+            bearerAuth(token)
+            accept(ContentType("application", "vnd.github+json"))
+        }
+        if (!response.status.isSuccess()) null else {
+            val detail = Json.parseToJsonElement(response.bodyAsText()).jsonObject
+            detail.stringOrNull("title") ?: detail.objOrNull("commit")?.stringOrNull("message")?.lines()?.first()
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) { null }
+}
+
+private fun activityEvent(event: JsonObject): ActivityEvent? {
+    val repo    = event.objOrNull("repo")?.stringOrNull("name") ?: return null
+    val payload = event.objOrNull("payload") ?: return null
+    val created = event.stringOrNull("created_at").orEmpty()
+
+    fun titled(kind: ActivityKind, key: String, name: String): ActivityEvent? {
+        if (payload.stringOrNull("action") !in SHOWN_ACTIONS) return null
+        val subject = payload.objOrNull(key) ?: return null
+        val number  = subject.stringOrNull("number")
+        return ActivityEvent(
+            kind, repo, subject.stringOrNull("title"), if (number == null) name else "$name #$number",
+            subject.stringOrNull("url"), created,
+        )
+    }
     return when (event.stringOrNull("type")) {
-        "PushEvent" -> {
-            val msg = payload["commits"]?.jsonArray?.firstOrNull()?.jsonObject?.stringOrNull("message")
-                ?.lines()?.first()?.take(60) ?: "Pushed commits"
-            ActivityItem(ActivityKind.COMMIT, repo, msg, timeAgo)
-        }
-        "PullRequestEvent" -> {
-            val title = payload.objOrNull("pull_request")?.stringOrNull("title")?.take(60) ?: "Pull request"
-            ActivityItem(ActivityKind.PR, repo, title, timeAgo)
-        }
-        "IssuesEvent" -> {
-            val title = payload.objOrNull("issue")?.stringOrNull("title")?.take(60) ?: "Issue"
-            ActivityItem(ActivityKind.ISSUE, repo, title, timeAgo)
-        }
+        "PushEvent" -> ActivityEvent(
+            kind      = ActivityKind.COMMIT,
+            repo      = repo,
+            text      = null,
+            fallback  = payload.stringOrNull("ref")?.let { "Pushed to ${it.removePrefix("refs/heads/")}" } ?: "Pushed commits",
+            detailUrl = payload.stringOrNull("head")?.let { "https://api.github.com/repos/$repo/commits/$it" },
+            createdAt = created,
+        )
+        "PullRequestEvent" -> titled(ActivityKind.PR, "pull_request", "Pull request")
+        "IssuesEvent"      -> titled(ActivityKind.ISSUE, "issue", "Issue")
         else -> null
     }
 }

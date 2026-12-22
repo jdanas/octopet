@@ -9,24 +9,28 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.octopet.app.ui.theme.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.text.font.FontWeight
 import com.octopet.app.data.MockData
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 // ── Paper background ─────────────────────────────────────────
@@ -132,30 +136,40 @@ fun RingProgress(
 
 // ── Contribution heatmap ─────────────────────────────────────
 
+private const val DAYS_IN_WEEK = 7
+
+/** One column per week, oldest first, with cells sized so that every week fits the width. */
 @Composable
 fun Heatmap(
     grid: List<List<Int>>,
-    cellSize: Dp = 10.dp,
-    gap: Dp = 2.5.dp,
+    gap: Dp,
     modifier: Modifier = Modifier,
 ) {
+    if (grid.isEmpty()) return
     val levels = listOf(Heat0, Heat1, Heat2, Heat3, Heat4)
-    Row(
-        modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(gap),
-    ) {
-        grid.forEach { week ->
-            Column(verticalArrangement = Arrangement.spacedBy(gap)) {
-                week.forEach { count ->
-                    Box(
-                        modifier = Modifier
-                            .size(cellSize)
-                            .clip(RoundedCornerShape(2.dp))
-                            .background(levels[MockData.contribLevel(count)])
+    Layout(
+        content = {},
+        modifier = modifier.fillMaxWidth().drawBehind {
+            val space  = gap.toPx()
+            val cell   = (size.width - space * (grid.size - 1)) / grid.size
+            val corner = CornerRadius(minOf(2.dp.toPx(), cell / 3))
+            grid.forEachIndexed { w, week ->
+                // Weeks start on Sunday, so when the first one is incomplete its early days are missing.
+                val firstRow = if (w == 0) DAYS_IN_WEEK - week.size else 0
+                week.forEachIndexed { d, count ->
+                    drawRoundRect(
+                        color = levels[MockData.contribLevel(count)],
+                        topLeft = Offset(w * (cell + space), (firstRow + d) * (cell + space)),
+                        size = Size(cell, cell),
+                        cornerRadius = corner,
                     )
                 }
             }
-        }
+        },
+    ) { _, constraints ->
+        val space = gap.toPx()
+        val cell  = (constraints.maxWidth - space * (grid.size - 1)) / grid.size
+        layout(constraints.maxWidth, (cell * DAYS_IN_WEEK + space * (DAYS_IN_WEEK - 1)).roundToInt()) {}
     }
 }
 
@@ -205,6 +219,7 @@ fun OctoProgressBar(
 ) {
     Box(
         modifier = modifier
+            .fillMaxWidth()
             .height(height)
             .clip(RoundedCornerShape(height / 2))
             .background(track)

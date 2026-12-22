@@ -177,7 +177,7 @@ fun ProfileScreen(
                     )
                 }
                 Spacer(Modifier.height(12.dp))
-                Heatmap(grid = grid, cellSize = 6.dp, gap = 2.dp)
+                Heatmap(grid = grid, gap = 1.5.dp)
             }
         }
     }

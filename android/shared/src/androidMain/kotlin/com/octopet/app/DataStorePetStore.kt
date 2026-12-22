@@ -8,8 +8,11 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.octopet.app.data.Goal
 import com.octopet.app.data.PetProfile
 import com.octopet.app.data.PetStore
+import com.octopet.app.data.decodeGoals
+import com.octopet.app.data.encode
 import kotlinx.coroutines.flow.first
 import kotlinx.datetime.LocalDate
 
@@ -18,6 +21,7 @@ private val Context.dataStore: DataStore<Preferences> by preferencesDataStore("o
 private val KEY_USERNAME     = stringPreferencesKey("github_username")
 private val KEY_TOKEN        = stringPreferencesKey("github_token")
 
+private fun goalsKey(username: String)     = stringPreferencesKey("goals/$username")
 // The suffix is "/<username>". Without it, they hold the single pet saved by earlier versions.
 private fun signupDateKey(suffix: String)  = stringPreferencesKey("pet_signup_date$suffix")
 private fun variantSeedKey(suffix: String) = longPreferencesKey("pet_variant_seed$suffix")
@@ -41,6 +45,13 @@ class DataStorePetStore(private val context: Context) : PetStore {
 
     override suspend fun savePetProfile(username: String, profile: PetProfile) {
         context.dataStore.edit { it.writePet("/$username", profile) }
+    }
+
+    override suspend fun goals(username: String): List<Goal>? =
+        context.dataStore.data.first()[goalsKey(username)]?.let(::decodeGoals)
+
+    override suspend fun saveGoals(username: String, goals: List<Goal>) {
+        context.dataStore.edit { it[goalsKey(username)] = goals.encode() }
     }
 
     override suspend fun signOut() {

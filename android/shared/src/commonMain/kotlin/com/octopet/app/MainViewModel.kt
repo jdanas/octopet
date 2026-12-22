@@ -31,6 +31,7 @@ data class UiState(
     val user: User?               = null,
     val grid: List<List<Int>>     = MockData.generateContributionGrid(),
     val activity: List<ActivityItem> = emptyList(),
+    val goals: List<Goal>         = DEFAULT_GOALS,
     val badges: BadgesState       = BadgesState.Loading,
     // OAuth device flow
     val oauthStep: OAuthStep      = OAuthStep.IDLE,
@@ -139,6 +140,12 @@ class MainViewModel(
 
     fun dismissRefreshError() = _state.update { it.copy(refreshError = null) }
 
+    fun setGoals(goals: List<Goal>) {
+        val username = _state.value.user?.username ?: return
+        _state.update { it.copy(goals = goals) }
+        viewModelScope.launch { store.saveGoals(username, goals) }
+    }
+
     fun retryBadges() {
         viewModelScope.launch {
             val username = _state.value.user?.username ?: return@launch
@@ -233,10 +240,12 @@ class MainViewModel(
                     issues             = data.issues,
                     prsThisMonth       = data.prsThisMonth,
                     issuesThisMonth    = data.issuesThisMonth,
+                    reviewsThisMonth   = data.reviewsThisMonth,
                 )
                 // Persist the resolved username alongside the token
                 store.saveCredentials(data.username, token)
                 pet = profile
+                val goals = store.goals(data.username) ?: DEFAULT_GOALS
                 lastLoad = clock.markNow()
 
                 _state.value = _state.value.copy(
@@ -249,6 +258,7 @@ class MainViewModel(
                     user      = User(data.username, data.displayName, data.joinedAt),
                     grid      = data.grid,
                     activity  = data.recentActivity,
+                    goals     = goals,
                     appState  = AppState(
                         family           = PetFamily.OCTO,
                         stage            = stageForContribs(data.petContributions),

@@ -2,8 +2,11 @@
 
 package com.octopet.app
 
+import com.octopet.app.data.Goal
 import com.octopet.app.data.PetProfile
 import com.octopet.app.data.PetStore
+import com.octopet.app.data.decodeGoals
+import com.octopet.app.data.encode
 import com.russhwolf.settings.ExperimentalSettingsImplementation
 import com.russhwolf.settings.KeychainSettings
 import com.russhwolf.settings.NSUserDefaultsSettings
@@ -14,6 +17,8 @@ import platform.Foundation.NSUserDefaults
 private const val KEY_TOKEN        = "github_token"
 private const val KEY_SIGNED_IN    = "signed_in"
 private const val KEY_USERNAME     = "github_username"
+// Followed by "/<username>".
+private const val KEY_GOALS        = "goals"
 // Followed by "/<username>". Without it, they hold the single pet saved by earlier versions.
 private const val KEY_SIGNUP_DATE  = "pet_signup_date"
 private const val KEY_VARIANT_SEED = "pet_variant_seed"
@@ -44,6 +49,12 @@ class IosPetStore(
         prefs.putString("$KEY_SIGNUP_DATE/$username", profile.signupDate.toString())
         prefs.putLong("$KEY_VARIANT_SEED/$username", profile.variantSeed)
     }
+
+    override suspend fun goals(username: String): List<Goal>? =
+        prefs.getStringOrNull("$KEY_GOALS/$username")?.let(::decodeGoals)
+
+    override suspend fun saveGoals(username: String, goals: List<Goal>) =
+        prefs.putString("$KEY_GOALS/$username", goals.encode())
 
     override suspend fun signOut() {
         prefs.getStringOrNull(KEY_USERNAME)?.ifEmpty { null }?.let { assignOldPet(it) }

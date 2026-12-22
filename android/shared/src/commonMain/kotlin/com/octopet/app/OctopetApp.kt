@@ -47,6 +47,7 @@ private fun OctopetApp(vm: MainViewModel) {
             onSignOut = vm::signOut,
             onRefresh = vm::refresh,
             onRefreshErrorShown = vm::dismissRefreshError,
+            onGoalsChange = vm::setGoals,
         )
     }
 }
@@ -107,6 +108,7 @@ internal fun MainContent(
     onSignOut: () -> Unit,
     onRefresh: () -> Unit = {},
     onRefreshErrorShown: () -> Unit = {},
+    onGoalsChange: (List<Goal>) -> Unit = {},
 ) {
     var activeTab by remember { mutableStateOf(Tab.HOME) }
     val snackbar = remember { SnackbarHostState() }
@@ -134,9 +136,9 @@ internal fun MainContent(
                     state = state.appState,
                     grid = state.grid,
                     user = state.user ?: com.octopet.app.data.MockData.user,
-                    activity = state.activity.ifEmpty { com.octopet.app.data.MockData.activity },
+                    activity = state.activity,
                 )
-                Tab.GOALS   -> GoalsScreen(stats = state.appState.stats)
+                Tab.GOALS   -> GoalsScreen(state.goals, state.appState.stats, onGoalsChange)
                 Tab.BADGES  -> BadgesScreen(state = state.badges, onRetry = onRetryBadges)
                 Tab.PROFILE -> ProfileScreen(
                     state = state.appState,
