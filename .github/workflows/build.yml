@@ -1,0 +1,52 @@
+name: Build
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21, cache: gradle }
+      - run: ./gradlew :app:assembleDebug :shared:testAndroidHostTest
+        working-directory: android
+
+  ios:
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21, cache: gradle }
+      - name: Test the shared code on the iPhone simulator
+        run: ./gradlew :shared:iosSimulatorArm64Test
+        working-directory: android
+      - name: Build for the simulator
+        run: |
+          xcodebuild -project ios/Octopet.xcodeproj -scheme Octopet -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath ios/build -quiet build
+      - name: Launch and take a screenshot
+        run: |
+          device=$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith("iPhone"))][0].udid')
+          xcrun simctl bootstatus "$device" -b
+          xcrun simctl install "$device" ios/build/Build/Products/Debug-iphonesimulator/Octopet.app
+          xcrun simctl launch "$device" com.jdanas.octopet
+          sleep 15
+          xcrun simctl io "$device" screenshot ios/build/launch.png
+          # A crash on launch would leave no running process.
+          xcrun simctl spawn "$device" launchctl list | grep com.jdanas.octopet
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: ios-screenshot, path: ios/build/launch.png, if-no-files-found: ignore }
+      - name: Build for a real iPhone, unsigned
+        run: |
+          xcodebuild -project ios/Octopet.xcodeproj -scheme Octopet -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath ios/build -quiet \
+            CODE_SIGNING_ALLOWED=NO build
