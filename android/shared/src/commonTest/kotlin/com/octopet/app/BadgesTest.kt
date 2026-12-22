@@ -5,6 +5,7 @@ import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.engine.mock.toByteArray
+import io.ktor.http.HttpStatusCode
 import io.ktor.http.Url
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -12,6 +13,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Instant
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
@@ -105,7 +107,11 @@ class BadgesTest {
                 else -> commits("2026-01-02T01:10:00.000+08:00")
             }
         }
-        val badges = (fetchBadges("someone", "t", day(0), http) as ApiResult.Success).data
+        val updates = fetchBadges("someone", "t", day(0), http).toList().map { (it as ApiResult.Success).data }
+        // Everything that needs no commit search shows first.
+        assertEquals(listOf("night_owl", "open_source", "early_bird"), updates.first().filter { it.unchecked }.map { it.id })
+        val badges = updates.last()
+        assertTrue(badges.none { it.unchecked })
         assertEquals(
             listOf("first_commit", "week_streak", "pr_pro", "night_owl", "open_source", "early_bird"),
             badges.filter { it.earned }.map { it.id },
@@ -119,7 +125,38 @@ class BadgesTest {
 
     @Test fun `a failed request is an error and not a set of locked badges`() = runTest {
         val http = fakeGitHub { _, _ -> """{"errors":[{"message":"Bad things"}]}""" }
-        assertEquals(ApiResult.Error("Bad things"), fetchBadges("someone", "t", day(0), http))
+        assertEquals(listOf<ApiResult<List<Badge>>>(ApiResult.Error("Bad things")), fetchBadges("someone", "t", day(0), http).toList())
+    }
+
+    // refusals: how many commit searches GitHub refuses before it answers again.
+    private suspend fun badgesWhenRateLimited(refusals: Int): List<Badge> {
+        var refused = 0
+        val http = HttpClient(MockEngine { request ->
+            val body = request.body.toByteArray().decodeToString()
+            when {
+                "contributionYears" in body -> respond("""{"data":{
+                    "viewer":{
+                      "contributionsCollection":{"contributionYears":[]},
+                      "pullRequests":{"totalCount":25},
+                      "repositories":{"nodes":[]},"repositoriesContributedTo":{"nodes":[]}},
+                    "publicWork":{"issueCount":0},"reviews":{"issueCount":0}}}""")
+                refused++ < refusals -> respond("", HttpStatusCode.Forbidden)
+                else -> respond("""{"total_count":1,"items":[{"commit":{"author":{"date":"2026-01-02T01:10:00.000+08:00"}}}]}""")
+            }
+        })
+        return (fetchBadges("someone", "t", day(0), http).toList().last() as ApiResult.Success).data
+    }
+
+    @Test fun `commit scan resumes after a rate limit`() = runTest {
+        val badges = badgesWhenRateLimited(refusals = 3)
+        assertTrue(badges.badge("night_owl").earned)
+        assertTrue(badges.none { it.unchecked })
+    }
+
+    @Test fun `a refused commit scan keeps the other badges and locks nothing it could not check`() = runTest {
+        val badges = badgesWhenRateLimited(refusals = 100)
+        assertTrue(badges.badge("pr_pro").earned)
+        assertEquals(listOf("night_owl", "open_source", "early_bird"), badges.filter { it.unchecked }.map { it.id })
     }
 
     private fun commits(date: String) =

@@ -3,9 +3,11 @@ package com.octopet.app
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.octopet.app.data.*
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlin.random.Random
@@ -136,11 +138,13 @@ class MainViewModel(private val store: PetStore) : ViewModel() {
         badgesJob?.cancel()
         _state.update { it.copy(badges = BadgesState.Loading) }
         badgesJob = viewModelScope.launch {
-            val badges = when (val result = fetchBadges(username, token, profile.signupDate.toString())) {
-                is ApiResult.Error   -> BadgesState.Failed(result.message)
-                is ApiResult.Success -> BadgesState.Loaded(result.data)
+            fetchBadges(username, token, profile.signupDate.toString()).flowOn(Dispatchers.Default).collect { result ->
+                val badges = when (result) {
+                    is ApiResult.Error   -> BadgesState.Failed(result.message)
+                    is ApiResult.Success -> BadgesState.Loaded(result.data)
+                }
+                _state.update { it.copy(badges = badges) }
             }
-            _state.update { it.copy(badges = badges) }
         }
     }
 

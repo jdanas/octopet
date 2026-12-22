@@ -13,6 +13,9 @@ data class BadgeHistory(
     val firstNightCommit: String?,
     val firstEarlyCommit: String?,
     val petSignupDate: String,
+    // False while the slow commit searches are still running, or if GitHub refused them.
+    val publicCommitsCounted: Boolean = true,
+    val commitsScanned: Boolean = true,
 )
 
 // Take ISO timestamps like 2026-03-20T02:35:26+08:00. The hour is read as written, which is the
@@ -74,17 +77,19 @@ fun computeBadges(h: BadgeHistory): List<Badge> {
     fun counted(id: String, name: String, desc: String, icon: BadgeIcon, count: Int, target: Int) =
         Badge(id, name, desc, icon, earned = count >= target)
 
+    fun Badge.uncheckedUnless(done: Boolean) = copy(unchecked = !earned && !done)
+
     return listOf(
         dated("first_commit",  "First Commit",      "Made your first contribution",    BadgeIcon.SEED,      dateTotalReached(days, 1)),
         dated("week_streak",   "Week Warrior",      "7 days in a row",                 BadgeIcon.FLAME,     dateStreakReached(days, 7)),
         dated("twenty_streak", "Consistency Champ", "20 day streak",                   BadgeIcon.FLAME2,    dateStreakReached(days, 20)),
         dated("century",       "Century Club",      "100 contributions",               BadgeIcon.TROPHY,    dateTotalReached(days, 100)),
         counted("pr_pro",      "PR Pro",            "Merged 25 pull requests",         BadgeIcon.MERGE,     h.mergedPrs, 25),
-        dated("night_owl",     "Night Owl",         "Commit between midnight and 4am", BadgeIcon.MOON,      h.firstNightCommit),
-        counted("open_source", "Open Source Hero",  "10 contributions to public repos", BadgeIcon.HEART,    h.publicContributions, 10),
+        dated("night_owl",     "Night Owl",         "Commit between midnight and 4am", BadgeIcon.MOON,      h.firstNightCommit).uncheckedUnless(h.commitsScanned),
+        counted("open_source", "Open Source Hero",  "10 contributions to public repos", BadgeIcon.HEART,    h.publicContributions, 10).uncheckedUnless(h.publicCommitsCounted),
         counted("polyglot",    "Polyglot",          "Contribute in 5 languages",       BadgeIcon.GLOBE,     h.languages.size, 5),
         dated("marathon",      "Marathon",          "50 day streak",                   BadgeIcon.LIGHTNING, dateStreakReached(days, 50)),
-        dated("early_bird",    "Early Bird",        "Commit between 4am and 6am",      BadgeIcon.SUN,       h.firstEarlyCommit),
+        dated("early_bird",    "Early Bird",        "Commit between 4am and 6am",      BadgeIcon.SUN,       h.firstEarlyCommit).uncheckedUnless(h.commitsScanned),
         dated("elder",         "Elder Pet",         "Hatch all 5 pet stages",          BadgeIcon.CROWN,     dateTotalReached(petDays, PetStage.ELDER.minContribs)),
         counted("reviewer",    "Code Reviewer",     "Review 20 PRs",                   BadgeIcon.EYE,       h.reviewedPrs, 20),
     )

@@ -28,7 +28,8 @@ import com.octopet.app.ui.theme.*
 fun BadgesScreen(state: BadgesState, onRetry: () -> Unit) {
     val badges = (state as? BadgesState.Loaded)?.badges.orEmpty()
     val earned = badges.filter { it.earned }
-    val locked = badges.filter { !it.earned }
+    val locked = badges.filter { !it.earned && !it.unchecked }
+    val unchecked = badges.filter { it.unchecked }
 
     Column(
         modifier = Modifier
@@ -94,13 +95,13 @@ fun BadgesScreen(state: BadgesState, onRetry: () -> Unit) {
                     Text("Retry")
                 }
             }
-            is BadgesState.Loaded -> BadgeGrid(earned, locked)
+            is BadgesState.Loaded -> BadgeGrid(earned, unchecked, locked)
         }
     }
 }
 
 @Composable
-private fun BadgeGrid(earned: List<Badge>, locked: List<Badge>) {
+private fun BadgeGrid(earned: List<Badge>, unchecked: List<Badge>, locked: List<Badge>) {
     LazyVerticalGrid(
         columns = GridCells.Fixed(2),
         modifier = Modifier
@@ -114,6 +115,13 @@ private fun BadgeGrid(earned: List<Badge>, locked: List<Badge>) {
             SectionLabel("Earned · ${earned.size}")
         }
         items(earned) { BadgeCard(it, earned = true) }
+
+        if (unchecked.isNotEmpty()) {
+            item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(2) }) {
+                SectionLabel("Not checked yet · ${unchecked.size}", modifier = Modifier.padding(top = 14.dp))
+            }
+            items(unchecked) { BadgeCard(it, earned = false) }
+        }
 
         item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(2) }) {
             SectionLabel("Locked · ${locked.size}", modifier = Modifier.padding(top = 14.dp))
@@ -149,7 +157,7 @@ private fun BadgeCard(badge: Badge, earned: Boolean) {
                     fontSize = 22.sp,
                     color = iconColor,
                 )
-                if (!earned) {
+                if (!earned && !badge.unchecked) {
                     Box(
                         modifier = Modifier
                             .align(Alignment.TopEnd)

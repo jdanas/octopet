@@ -81,6 +81,8 @@ data class Badge(
     val icon: BadgeIcon,
     val earned: Boolean,
     val date: String? = null,
+    // GitHub hasn't given enough data yet to say whether this is earned.
+    val unchecked: Boolean = false,
 )
 
 sealed interface BadgesState {
