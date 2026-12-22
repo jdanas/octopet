@@ -24,8 +24,8 @@ fun GoalsScreen(
     val goals = listOf(
         Goal("weekly_commits", "Weekly commits",  target = 40,  current = stats.thisWeek,     unit = "commits", period = "this week"),
         Goal("streak_goal",    "Streak goal",     target = 30,  current = stats.currentStreak,unit = "days",    period = "current"),
-        Goal("monthly_prs",    "Pull requests",   target = 8,   current = stats.prs.coerceAtMost(8),  unit = "PRs",     period = "this month"),
-        Goal("monthly_issues", "Issues opened",   target = 10,  current = stats.issues.coerceAtMost(10), unit = "issues", period = "this month"),
+        Goal("monthly_prs",    "Pull requests",   target = 8,   current = stats.prsThisMonth, unit = "PRs",     period = "this month"),
+        Goal("monthly_issues", "Issues opened",   target = 10,  current = stats.issuesThisMonth, unit = "issues", period = "this month"),
     )
     PaperBg {
         Column(

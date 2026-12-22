@@ -17,6 +17,8 @@ object MockData {
         commits = 284,
         prs = 31,
         issues = 27,
+        prsThisMonth = 5,
+        issuesThisMonth = 3,
     )
 
     val goals = listOf(
@@ -24,21 +26,6 @@ object MockData {
         Goal("streak_goal",    "Streak goal",     target = 30, current = 23, unit = "days",    period = "current"),
         Goal("monthly_prs",    "Pull requests",   target = 8,  current = 5,  unit = "PRs",     period = "this month"),
         Goal("review_goal",    "Code reviews",    target = 15, current = 9,  unit = "reviews", period = "this month"),
-    )
-
-    val badges = listOf(
-        Badge("first_commit",  "First Commit",       "Made your first contribution",         BadgeIcon.SEED,      earned = true,  date = "Mar 12"),
-        Badge("week_streak",   "Week Warrior",        "7 days in a row",                      BadgeIcon.FLAME,     earned = true,  date = "Mar 19"),
-        Badge("twenty_streak", "Consistency Champ",   "20 day streak",                        BadgeIcon.FLAME2,    earned = true,  date = "Apr 8"),
-        Badge("century",       "Century Club",        "100 contributions",                    BadgeIcon.TROPHY,    earned = true,  date = "Apr 2"),
-        Badge("pr_pro",        "PR Pro",              "Merged 25 pull requests",              BadgeIcon.MERGE,     earned = true,  date = "Apr 14"),
-        Badge("night_owl",     "Night Owl",           "Commit after midnight",                BadgeIcon.MOON,      earned = true,  date = "Mar 28"),
-        Badge("open_source",   "Open Source Hero",    "10 contributions to public repos",     BadgeIcon.HEART,     earned = true,  date = "Apr 5"),
-        Badge("polyglot",      "Polyglot",            "Contribute in 5 languages",            BadgeIcon.GLOBE,     earned = false),
-        Badge("marathon",      "Marathon",            "50 day streak",                        BadgeIcon.LIGHTNING, earned = false),
-        Badge("early_bird",    "Early Bird",          "Commit before 6am",                    BadgeIcon.SUN,       earned = false),
-        Badge("elder",         "Elder Pet",           "Hatch all 5 pet stages",               BadgeIcon.CROWN,     earned = false),
-        Badge("reviewer",      "Code Reviewer",       "Review 20 PRs",                        BadgeIcon.EYE,       earned = false),
     )
 
     val activity = listOf(

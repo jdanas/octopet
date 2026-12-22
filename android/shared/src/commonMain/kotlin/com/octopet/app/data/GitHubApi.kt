@@ -18,11 +18,13 @@ import kotlinx.coroutines.withContext
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
+import kotlinx.datetime.atStartOfDayIn
 import kotlinx.datetime.format.MonthNames
 import kotlinx.datetime.format
 import kotlinx.datetime.format.char
 import kotlinx.datetime.minus
-import kotlinx.datetime.todayIn
+import kotlinx.datetime.toLocalDateTime
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -33,14 +35,13 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
-import kotlinx.serialization.json.putJsonObject
 
 // Uses the engine each platform puts on the classpath: OkHttp on Android, URLSession on iOS.
 val client = HttpClient()
 
 // Uses `viewer` so no username is needed — works with both PAT and OAuth tokens
 private val QUERY = """
-    query(${"$"}from: DateTime!, ${"$"}to: DateTime!) {
+    query(${"$"}from: DateTime!, ${"$"}to: DateTime!, ${"$"}monthFrom: DateTime!, ${"$"}monthTo: DateTime!) {
       viewer {
         name
         login
@@ -60,6 +61,10 @@ private val QUERY = """
             }
           }
         }
+        thisMonth: contributionsCollection(from: ${"$"}monthFrom, to: ${"$"}monthTo) {
+          totalPullRequestContributions
+          totalIssueContributions
+        }
       }
     }
 """.trimIndent()
@@ -77,6 +82,9 @@ data class GitHubData(
     val commits: Int,
     val prs: Int,
     val issues: Int,
+    // Opened since the 1st of the current calendar month, in the device time zone.
+    val prsThisMonth: Int,
+    val issuesThisMonth: Int,
     val grid: List<List<Int>>,
     val recentActivity: List<ActivityItem> = emptyList(),
     // Sum of contributions made on/after the user's Octopet sign-up date.
@@ -94,7 +102,42 @@ private val JOINED_FORMAT = LocalDate.Format {
     year()
 }
 
-internal fun today(): LocalDate = Clock.System.todayIn(TimeZone.currentSystemDefault())
+internal fun deviceTimeZone(): TimeZone = TimeZoneContext.System.currentTimeZone()
+
+internal fun today(): LocalDate = Clock.System.now().toLocalDateTime(deviceTimeZone()).date
+
+/** Midnight on the 1st of [now]'s calendar month in [zone]. */
+internal fun startOfMonth(now: Instant, zone: TimeZone): Instant {
+    val date = now.toLocalDateTime(zone).date
+    return LocalDate(date.year, date.month, 1).atStartOfDayIn(zone)
+}
+
+internal class GitHubException(message: String) : Exception(message)
+
+/** POSTs a GraphQL query and returns its `data` object. Throws on any failure. */
+internal suspend fun postGraphQl(
+    token: String,
+    query: String,
+    variables: JsonObject = JsonObject(emptyMap()),
+    http: HttpClient = client,
+): JsonObject {
+    val body = buildJsonObject {
+        put("query", query)
+        put("variables", variables)
+    }
+    val response = http.post("https://api.github.com/graphql") {
+        bearerAuth(token)
+        contentType(ContentType.Application.Json)
+        setBody(body.toString())
+    }
+    if (!response.status.isSuccess()) throw GitHubException("HTTP ${response.status.value}")
+
+    val root = Json.parseToJsonElement(response.bodyAsText()).jsonObject
+    root["errors"]?.let { errors ->
+        throw GitHubException(errors.jsonArray.first().jsonObject.stringOrNull("message") ?: "API error")
+    }
+    return root.obj("data")
+}
 
 suspend fun fetchGitHubData(
     token: String,
@@ -105,29 +148,17 @@ suspend fun fetchGitHubData(
     withContext(Dispatchers.Default) {
         try {
             // Rolling 12-month window — matches GitHub profile page
-            val body = buildJsonObject {
-                put("query", QUERY)
-                putJsonObject("variables") {
-                    put("from", "${today.minus(364, DateTimeUnit.DAY)}T00:00:00Z")
-                    put("to",   "${today}T23:59:59Z")
-                }
+            val now = Clock.System.now()
+            val variables = buildJsonObject {
+                put("from", "${today.minus(364, DateTimeUnit.DAY)}T00:00:00Z")
+                put("to",   "${today}T23:59:59Z")
+                put("monthFrom", startOfMonth(now, deviceTimeZone()).toString())
+                put("monthTo",   now.toString())
             }
 
-            val response = http.post("https://api.github.com/graphql") {
-                bearerAuth(token)
-                contentType(ContentType.Application.Json)
-                setBody(body.toString())
-            }
-            if (!response.status.isSuccess()) return@withContext ApiResult.Error("HTTP ${response.status.value}")
-
-            val root = Json.parseToJsonElement(response.bodyAsText()).jsonObject
-            root["errors"]?.let { errors ->
-                val msg = errors.jsonArray.first().jsonObject.stringOrNull("message") ?: "API error"
-                return@withContext ApiResult.Error(msg)
-            }
-
-            val user       = root.obj("data").obj("viewer")
+            val user       = postGraphQl(token, QUERY, variables, http).obj("viewer")
             val collection = user.obj("contributionsCollection")
+            val thisMonth  = user.obj("thisMonth")
             val calendar   = collection.obj("contributionCalendar")
             val weeks      = calendar.getValue("weeks").jsonArray.map { week ->
                 week.jsonObject.getValue("contributionDays").jsonArray.map { it.jsonObject }
@@ -168,6 +199,8 @@ suspend fun fetchGitHubData(
                     commits            = collection.primitive("totalCommitContributions").int,
                     prs                = collection.primitive("totalPullRequestContributions").int,
                     issues             = collection.primitive("totalIssueContributions").int,
+                    prsThisMonth       = thisMonth.primitive("totalPullRequestContributions").int,
+                    issuesThisMonth    = thisMonth.primitive("totalIssueContributions").int,
                     grid               = weeks.map { days -> days.map { it.primitive("contributionCount").int } },
                     recentActivity     = fetchRecentActivity(loginName, token, http),
                     // Contributions made on/after the Octopet sign-up date — historical commits don't count.

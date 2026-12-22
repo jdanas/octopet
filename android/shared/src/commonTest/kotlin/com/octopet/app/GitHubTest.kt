@@ -30,6 +30,7 @@ class GitHubTest {
         assertEquals(2, data.longestStreak)
         assertEquals(3, data.todayCount)
         assertEquals(10, data.thisWeekCount)
+        assertEquals(1, data.prsThisMonth)
         assertEquals(5, data.petContributions, "only counts days since sign-up")
         assertEquals(
             listOf(ActivityKind.COMMIT to "Pushed commits", ActivityKind.PR to "Add badges"),
@@ -75,7 +76,7 @@ private const val CONTRIBUTIONS = """
   "contributionCalendar":{"totalContributions":10,"weeks":[
     {"contributionDays":[{"contributionCount":5,"date":"2026-03-01"},{"contributionCount":0,"date":"2026-03-02"}]},
     {"contributionDays":[{"contributionCount":2,"date":"2026-03-03"},{"contributionCount":3,"date":"2026-03-04"}]}
-  ]}}}}}
+  ]}},"thisMonth":{"totalPullRequestContributions":1,"totalIssueContributions":0}}}}
 """
 
 private const val EVENTS = """

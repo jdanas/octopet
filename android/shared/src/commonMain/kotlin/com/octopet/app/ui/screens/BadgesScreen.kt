@@ -19,13 +19,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.octopet.app.data.Badge
 import com.octopet.app.data.BadgeIcon
-import com.octopet.app.data.MockData
+import com.octopet.app.data.BadgesState
 import com.octopet.app.ui.components.OctoProgressBar
 import com.octopet.app.ui.components.SectionLabel
 import com.octopet.app.ui.theme.*
 
 @Composable
-fun BadgesScreen(badges: List<Badge> = MockData.badges) {
+fun BadgesScreen(state: BadgesState, onRetry: () -> Unit) {
+    val badges = (state as? BadgesState.Loaded)?.badges.orEmpty()
     val earned = badges.filter { it.earned }
     val locked = badges.filter { !it.earned }
 
@@ -39,7 +40,11 @@ fun BadgesScreen(badges: List<Badge> = MockData.badges) {
         // Header
         Column(Modifier.padding(start = 24.dp, end = 24.dp, top = 16.dp)) {
             Text(
-                "${earned.size} of ${badges.size} earned",
+                when (state) {
+                    is BadgesState.Loaded -> "${earned.size} of ${badges.size} earned"
+                    BadgesState.Loading   -> "Checking your GitHub history…"
+                    is BadgesState.Failed -> "Could not load badges"
+                },
                 color = InkMuted,
                 fontFamily = JetBrainsMono,
                 fontSize = 13.sp,
@@ -64,7 +69,7 @@ fun BadgesScreen(badges: List<Badge> = MockData.badges) {
                 Box(
                     modifier = Modifier
                         .fillMaxHeight()
-                        .fillMaxWidth(earned.size.toFloat() / badges.size)
+                        .fillMaxWidth(earned.size.toFloat() / badges.size.coerceAtLeast(1))
                         .clip(RoundedCornerShape(3.dp))
                         .background(Brush.horizontalGradient(listOf(Moss, Lavender))),
                 )
@@ -72,25 +77,48 @@ fun BadgesScreen(badges: List<Badge> = MockData.badges) {
             Spacer(Modifier.height(20.dp))
         }
 
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(2),
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-            contentPadding = PaddingValues(bottom = 16.dp),
-        ) {
-            item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(2) }) {
-                SectionLabel("Earned · ${earned.size}")
+        when (state) {
+            BadgesState.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = Ink, strokeWidth = 2.dp)
             }
-            items(earned) { BadgeCard(it, earned = true) }
-
-            item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(2) }) {
-                SectionLabel("Locked · ${locked.size}", modifier = Modifier.padding(top = 14.dp))
+            is BadgesState.Failed -> Column(
+                modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(state.message, color = InkMuted, fontSize = 13.sp)
+                Button(
+                    onClick = onRetry,
+                    shape = RoundedCornerShape(24.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Ink, contentColor = Paper),
+                ) {
+                    Text("Retry")
+                }
             }
-            items(locked) { BadgeCard(it, earned = false) }
+            is BadgesState.Loaded -> BadgeGrid(earned, locked)
         }
+    }
+}
+
+@Composable
+private fun BadgeGrid(earned: List<Badge>, locked: List<Badge>) {
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(2),
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        contentPadding = PaddingValues(bottom = 16.dp),
+    ) {
+        item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(2) }) {
+            SectionLabel("Earned · ${earned.size}")
+        }
+        items(earned) { BadgeCard(it, earned = true) }
+
+        item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(2) }) {
+            SectionLabel("Locked · ${locked.size}", modifier = Modifier.padding(top = 14.dp))
+        }
+        items(locked) { BadgeCard(it, earned = false) }
     }
 }
 
