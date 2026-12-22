@@ -128,6 +128,12 @@ class BadgesTest {
         assertEquals(listOf<ApiResult<List<Badge>>>(ApiResult.Error("Bad things")), fetchBadges("someone", "t", day(0), http).toList())
     }
 
+    @Test fun `a refused request says what failed and why`() = runTest {
+        val http = HttpClient(MockEngine { respond("""{"message":"Not Found"}""", HttpStatusCode.NotFound) })
+        val error = fetchBadges("someone", "t", day(0), http).toList().single() as ApiResult.Error
+        assertEquals("HTTP 404 while loading badge totals: Not Found", error.message)
+    }
+
     // refusals: how many commit searches GitHub refuses before it answers again.
     private suspend fun badgesWhenRateLimited(refusals: Int): List<Badge> {
         var refused = 0

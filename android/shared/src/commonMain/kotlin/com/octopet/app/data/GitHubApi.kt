@@ -93,7 +93,8 @@ data class GitHubData(
 
 sealed class ApiResult<out T> {
     data class Success<T>(val data: T) : ApiResult<T>()
-    data class Error(val message: String) : ApiResult<Nothing>()
+    // accessEnded: GitHub no longer accepts the token, so only signing in again helps.
+    data class Error(val message: String, val accessEnded: Boolean = false) : ApiResult<Nothing>()
 }
 
 private val JOINED_FORMAT = LocalDate.Format {
@@ -112,11 +113,22 @@ internal fun startOfMonth(now: Instant, zone: TimeZone): Instant {
     return LocalDate(date.year, date.month, 1).atStartOfDayIn(zone)
 }
 
-internal class GitHubException(message: String) : Exception(message)
+internal class GitHubException(message: String, val status: Int? = null) : Exception(message)
 
-/** POSTs a GraphQL query and returns its `data` object. Throws on any failure. */
+/** Days in a row with contributions. Today only counts once it has some, and never breaks the run. */
+internal fun currentStreak(days: Map<LocalDate, Int>, today: LocalDate): Int {
+    fun active(daysAgo: Int) = (days[today.minus(daysAgo, DateTimeUnit.DAY)] ?: 0) > 0
+    val latest = if (active(0)) 0 else 1
+    return generateSequence(latest) { it + 1 }.takeWhile(::active).count()
+}
+
+/**
+ * POSTs a GraphQL query and returns its `data` object. Throws on any failure, with a message that
+ * says [what] was being fetched and the reason GitHub gave.
+ */
 internal suspend fun postGraphQl(
     token: String,
+    what: String,
     query: String,
     variables: JsonObject = JsonObject(emptyMap()),
     http: HttpClient = client,
@@ -130,7 +142,13 @@ internal suspend fun postGraphQl(
         contentType(ContentType.Application.Json)
         setBody(body.toString())
     }
-    if (!response.status.isSuccess()) throw GitHubException("HTTP ${response.status.value}")
+    if (!response.status.isSuccess()) {
+        val status = response.status.value
+        val reason = try {
+            Json.parseToJsonElement(response.bodyAsText()).jsonObject.stringOrNull("message")
+        } catch (e: IllegalArgumentException) { null } // The body wasn't a JSON object.
+        throw GitHubException("HTTP $status while loading $what" + reason?.let { ": $it" }.orEmpty(), status)
+    }
 
     val root = Json.parseToJsonElement(response.bodyAsText()).jsonObject
     root["errors"]?.let { errors ->
@@ -139,24 +157,26 @@ internal suspend fun postGraphQl(
     return root.obj("data")
 }
 
+/** [signupDate] gives the day the account with that login got its pet. */
 suspend fun fetchGitHubData(
     token: String,
-    signupDate: LocalDate,
     http: HttpClient = client,
     today: LocalDate = today(),
+    signupDate: suspend (login: String) -> LocalDate,
 ): ApiResult<GitHubData> =
     withContext(Dispatchers.Default) {
         try {
             // Rolling 12-month window — matches GitHub profile page
             val now = Clock.System.now()
+            val windowStart = today.minus(364, DateTimeUnit.DAY)
             val variables = buildJsonObject {
-                put("from", "${today.minus(364, DateTimeUnit.DAY)}T00:00:00Z")
+                put("from", "${windowStart}T00:00:00Z")
                 put("to",   "${today}T23:59:59Z")
                 put("monthFrom", startOfMonth(now, deviceTimeZone()).toString())
                 put("monthTo",   now.toString())
             }
 
-            val user       = postGraphQl(token, QUERY, variables, http).obj("viewer")
+            val user       = postGraphQl(token, "contributions", QUERY, variables, http).obj("viewer")
             val collection = user.obj("contributionsCollection")
             val thisMonth  = user.obj("thisMonth")
             val calendar   = collection.obj("contributionCalendar")
@@ -176,13 +196,16 @@ suspend fun fetchGitHubData(
                 if ((dayMap[date] ?: 0) > 0) tempStreak++ else tempStreak = 0
                 if (tempStreak > longestStreak) longestStreak = tempStreak
             }
-            // Current streak (walk back from today)
-            var currentStreak = 0
-            while ((dayMap[today.minus(currentStreak, DateTimeUnit.DAY)] ?: 0) > 0) currentStreak++
 
             fun countLastDays(days: Int) = (0 until days).sumOf { dayMap[today.minus(it, DateTimeUnit.DAY)] ?: 0 }
 
             val loginName = user.string("login")
+
+            // The pet keeps everything since sign-up, which can reach back past the 12-month window.
+            val signedUp = signupDate(loginName)
+            val petDays  = if (signedUp < windowStart) {
+                fetchDays(token, (signedUp.year..windowStart.year).toList(), http) + dayMap
+            } else dayMap
 
             ApiResult.Success(
                 GitHubData(
@@ -191,7 +214,7 @@ suspend fun fetchGitHubData(
                     joinedAt           = LocalDate.Formats.ISO.parseOrNull(user.string("createdAt").take(10))
                         ?.format(JOINED_FORMAT).orEmpty(),
                     totalContributions = calendar.primitive("totalContributions").int,
-                    currentStreak      = currentStreak,
+                    currentStreak      = currentStreak(dayMap, today),
                     longestStreak      = longestStreak,
                     todayCount         = countLastDays(1),
                     thisWeekCount      = countLastDays(7),
@@ -204,15 +227,29 @@ suspend fun fetchGitHubData(
                     grid               = weeks.map { days -> days.map { it.primitive("contributionCount").int } },
                     recentActivity     = fetchRecentActivity(loginName, token, http),
                     // Contributions made on/after the Octopet sign-up date — historical commits don't count.
-                    petContributions   = dayMap.entries.sumOf { (date, count) -> if (date >= signupDate) count else 0 },
+                    petContributions   = petDays.entries.sumOf { (date, count) -> if (date >= signedUp) count else 0 },
                 )
             )
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            ApiResult.Error(e.message ?: "Unknown error")
+            ApiResult.Error(e.message ?: "Unknown error", accessEnded = (e as? GitHubException)?.status == 401)
         }
     }
+
+/** Contributions per day for whole calendar [years]. */
+internal suspend fun fetchDays(token: String, years: List<Int>, http: HttpClient): Map<LocalDate, Int> = buildMap {
+    for (chunk in years.chunked(YEARS_PER_QUERY)) {
+        val calendars = postGraphQl(token, "contribution history", calendarQuery(chunk), http = http).obj("viewer")
+        for (year in chunk) {
+            for (week in calendars.obj("y$year").obj("contributionCalendar").getValue("weeks").jsonArray) {
+                for (day in week.jsonObject.getValue("contributionDays").jsonArray) {
+                    put(LocalDate.parse(day.jsonObject.string("date")), day.jsonObject.primitive("contributionCount").int)
+                }
+            }
+        }
+    }
+}
 
 // ── Recent activity via REST Events API ─────────────────────────────────────
 
