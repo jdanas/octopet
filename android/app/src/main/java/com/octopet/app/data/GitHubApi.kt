@@ -8,7 +8,10 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
+import java.io.IOException
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 
 internal const val TAG = "OctoPetAPI"
@@ -17,7 +20,7 @@ private val JSON = "application/json".toMediaType()
 
 // Uses `viewer` so no username is needed — works with both PAT and OAuth tokens
 private val QUERY = """
-    query(${"$"}from: DateTime!, ${"$"}to: DateTime!) {
+    query(${"$"}from: DateTime!, ${"$"}to: DateTime!, ${"$"}monthFrom: DateTime!, ${"$"}monthTo: DateTime!) {
       viewer {
         name
         login
@@ -37,6 +40,10 @@ private val QUERY = """
             }
           }
         }
+        thisMonth: contributionsCollection(from: ${"$"}monthFrom, to: ${"$"}monthTo) {
+          totalPullRequestContributions
+          totalIssueContributions
+        }
       }
     }
 """.trimIndent()
@@ -54,6 +61,9 @@ data class GitHubData(
     val commits: Int,
     val prs: Int,
     val issues: Int,
+    // Opened since the 1st of the current calendar month, in the device time zone.
+    val prsThisMonth: Int,
+    val issuesThisMonth: Int,
     val grid: List<List<Int>>,
     val recentActivity: List<ActivityItem> = emptyList(),
     // Sum of contributions made on/after the user's Octopet sign-up date.
@@ -65,6 +75,42 @@ sealed class ApiResult<out T> {
     data class Error(val message: String) : ApiResult<Nothing>()
 }
 
+/** POSTs a GraphQL query and returns its `data` object. Throws [IOException] on any failure. */
+internal fun postGraphQl(
+    token: String,
+    query: String,
+    variables: JSONObject = JSONObject(),
+    http: OkHttpClient = client,
+): JSONObject {
+    val body = JSONObject()
+        .put("query", query)
+        .put("variables", variables)
+        .toString()
+        .toRequestBody(JSON)
+
+    val request = Request.Builder()
+        .url("https://api.github.com/graphql")
+        .addHeader("Authorization", "Bearer $token")
+        .addHeader("Content-Type", "application/json")
+        .post(body)
+        .build()
+
+    http.newCall(request).execute().use { response ->
+        val responseBody = response.body?.string() ?: throw IOException("Empty response")
+        if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
+
+        val root = JSONObject(responseBody)
+        if (root.has("errors")) {
+            throw IOException(root.getJSONArray("errors").getJSONObject(0).optString("message", "API error"))
+        }
+        return root.getJSONObject("data")
+    }
+}
+
+/** Midnight on the 1st of [now]'s calendar month, in [now]'s own time zone. */
+internal fun startOfMonth(now: ZonedDateTime): Instant =
+    now.toLocalDate().withDayOfMonth(1).atStartOfDay(now.zone).toInstant()
+
 suspend fun fetchGitHubData(token: String, signupDate: LocalDate): ApiResult<GitHubData> =
     withContext(Dispatchers.IO) {
         try {
@@ -73,36 +119,17 @@ suspend fun fetchGitHubData(token: String, signupDate: LocalDate): ApiResult<Git
             val fromDate = toDate.minusDays(364)
             val iso      = DateTimeFormatter.ISO_LOCAL_DATE
 
+            val now      = ZonedDateTime.now()
+
             val variables = JSONObject()
                 .put("from", "${fromDate.format(iso)}T00:00:00Z")
                 .put("to",   "${toDate.format(iso)}T23:59:59Z")
+                .put("monthFrom", startOfMonth(now).toString())
+                .put("monthTo",   now.toInstant().toString())
 
-            val body = JSONObject()
-                .put("query", QUERY)
-                .put("variables", variables)
-                .toString()
-                .toRequestBody(JSON)
-
-            val request = Request.Builder()
-                .url("https://api.github.com/graphql")
-                .addHeader("Authorization", "Bearer $token")
-                .addHeader("Content-Type", "application/json")
-                .post(body)
-                .build()
-
-            val response = client.newCall(request).execute()
-            val responseBody = response.body?.string() ?: return@withContext ApiResult.Error("Empty response")
-
-            if (!response.isSuccessful) return@withContext ApiResult.Error("HTTP ${response.code}")
-
-            val root = JSONObject(responseBody)
-            if (root.has("errors")) {
-                val msg = root.getJSONArray("errors").getJSONObject(0).optString("message", "API error")
-                return@withContext ApiResult.Error(msg)
-            }
-
-            val user       = root.getJSONObject("data").getJSONObject("viewer")
+            val user       = postGraphQl(token, QUERY, variables).getJSONObject("viewer")
             val collection = user.getJSONObject("contributionsCollection")
+            val thisMonth  = user.getJSONObject("thisMonth")
             val calendar   = collection.getJSONObject("contributionCalendar")
             val weeksArray = calendar.getJSONArray("weeks")
 
@@ -175,6 +202,8 @@ suspend fun fetchGitHubData(token: String, signupDate: LocalDate): ApiResult<Git
                     commits            = collection.getInt("totalCommitContributions"),
                     prs                = collection.getInt("totalPullRequestContributions"),
                     issues             = collection.getInt("totalIssueContributions"),
+                    prsThisMonth       = thisMonth.getInt("totalPullRequestContributions"),
+                    issuesThisMonth    = thisMonth.getInt("totalIssueContributions"),
                     grid               = grid,
                     recentActivity     = activity,
                     petContributions   = petContributions,

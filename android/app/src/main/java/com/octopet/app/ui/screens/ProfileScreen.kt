@@ -26,11 +26,16 @@ import com.octopet.app.ui.theme.*
 fun ProfileScreen(
     state: AppState,
     grid: List<List<Int>>,
+    badges: BadgesState,
     user: User = MockData.user,
     onSignOut: () -> Unit = {},
 ) {
     val stageIdx = PetStage.entries.indexOf(state.stage)
-    val earnedCount = MockData.badges.count { it.earned }
+    val earnedCount = when (badges) {
+        is BadgesState.Loaded -> "${badges.badges.count { it.earned }}"
+        BadgesState.Loading   -> "…"
+        is BadgesState.Failed -> "–"
+    }
 
     PaperBg {
         Column(
@@ -118,7 +123,7 @@ fun ProfileScreen(
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     StatTile("Longest streak", "${state.stats.longestStreak}d", CardTone.BUTTER, Modifier.weight(1f))
-                    StatTile("Badges earned", "$earnedCount", CardTone.LAVENDER, Modifier.weight(1f))
+                    StatTile("Badges earned", earnedCount, CardTone.LAVENDER, Modifier.weight(1f))
                 }
             }
 

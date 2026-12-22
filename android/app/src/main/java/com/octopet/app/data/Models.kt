@@ -51,6 +51,9 @@ data class Stats(
     val commits: Int,
     val prs: Int,
     val issues: Int,
+    // Current calendar month — `prs` and `issues` above cover the last 12 months.
+    val prsThisMonth: Int,
+    val issuesThisMonth: Int,
 )
 
 // ── Goals ────────────────────────────────────────────────────
@@ -79,6 +82,12 @@ data class Badge(
     val earned: Boolean,
     val date: String? = null,
 )
+
+sealed interface BadgesState {
+    data object Loading : BadgesState
+    data class Loaded(val badges: List<Badge>) : BadgesState
+    data class Failed(val message: String) : BadgesState
+}
 
 // ── Activity feed ────────────────────────────────────────────
 

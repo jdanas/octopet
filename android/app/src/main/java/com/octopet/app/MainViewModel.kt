@@ -5,9 +5,11 @@ import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.octopet.app.data.*
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import kotlin.random.Random
@@ -22,6 +24,7 @@ data class UiState(
     val user: User?               = null,
     val grid: List<List<Int>>     = MockData.generateContributionGrid(),
     val activity: List<ActivityItem> = emptyList(),
+    val badges: BadgesState       = BadgesState.Loading,
     // OAuth device flow
     val oauthStep: OAuthStep      = OAuthStep.IDLE,
     val userCode: String          = "",
@@ -34,6 +37,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state
+
+    private var badgesJob: Job? = null
 
     init {
         // Auto-login if token already saved
@@ -103,7 +108,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun retryBadges() {
+        viewModelScope.launch {
+            val (username, token) = repo.credentials.first()
+            if (token.isNotEmpty()) loadBadges(username, token, ensurePetProfile())
+        }
+    }
+
     fun signOut() {
+        badgesJob?.cancel()
         viewModelScope.launch {
             repo.clearCredentials()
             _state.value = UiState()
@@ -124,6 +137,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         return fresh
     }
 
+    // Runs after the main load so the many extra requests badges need never hold up Home.
+    private fun loadBadges(username: String, token: String, profile: PetProfile) {
+        badgesJob?.cancel()
+        _state.update { it.copy(badges = BadgesState.Loading) }
+        badgesJob = viewModelScope.launch {
+            val badges = when (val result = fetchBadges(username, token, profile.signupDate.toString())) {
+                is ApiResult.Error   -> BadgesState.Failed(result.message)
+                is ApiResult.Success -> BadgesState.Loaded(result.data)
+            }
+            _state.update { it.copy(badges = badges) }
+        }
+    }
+
     private suspend fun refresh(token: String, profile: PetProfile) {
         when (val result = fetchGitHubData(token, profile.signupDate)) {
             is ApiResult.Error   -> _state.value = _state.value.copy(
@@ -142,6 +168,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     commits            = data.commits,
                     prs                = data.prs,
                     issues             = data.issues,
+                    prsThisMonth       = data.prsThisMonth,
+                    issuesThisMonth    = data.issuesThisMonth,
                 )
                 // Persist the resolved username alongside the token
                 repo.saveCredentials(data.username, token)
@@ -163,6 +191,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         variantSeed      = profile.variantSeed,
                     ),
                 )
+                loadBadges(data.username, token, profile)
             }
         }
     }

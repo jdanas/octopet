@@ -49,4 +49,7 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.datastore.preferences)
     debugImplementation(libs.androidx.ui.tooling)
+    testImplementation(libs.junit)
+    // The org.json bundled with Android is only a stub in local unit tests.
+    testImplementation(libs.org.json)
 }

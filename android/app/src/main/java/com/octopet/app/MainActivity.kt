@@ -40,7 +40,7 @@ fun OctopetApp(vm: MainViewModel = viewModel()) {
         !state.onboarded -> OnboardingScreen(uiState = state, onStartOAuth = vm::startOAuth)
         state.isLoading  -> LoadingScreen()
         state.error != null -> ErrorScreen(message = state.error!!, onRetry = vm::retry)
-        else -> MainContent(state = state, onSignOut = vm::signOut)
+        else -> MainContent(state = state, onRetryBadges = vm::retryBadges, onSignOut = vm::signOut)
     }
 }
 
@@ -76,7 +76,7 @@ private fun ErrorScreen(message: String, onRetry: () -> Unit) {
 }
 
 @Composable
-private fun MainContent(state: UiState, onSignOut: () -> Unit) {
+private fun MainContent(state: UiState, onRetryBadges: () -> Unit, onSignOut: () -> Unit) {
     var activeTab by remember { mutableStateOf(Tab.HOME) }
 
     Scaffold(
@@ -94,9 +94,10 @@ private fun MainContent(state: UiState, onSignOut: () -> Unit) {
                     activity = state.activity.ifEmpty { com.octopet.app.data.MockData.activity },
                 )
                 Tab.GOALS   -> GoalsScreen(stats = state.appState.stats)
-                Tab.BADGES  -> BadgesScreen()
+                Tab.BADGES  -> BadgesScreen(state = state.badges, onRetry = onRetryBadges)
                 Tab.PROFILE -> ProfileScreen(
                     state = state.appState,
+                    badges = state.badges,
                     grid = state.grid,
                     user = state.user ?: com.octopet.app.data.MockData.user,
                     onSignOut = onSignOut,
