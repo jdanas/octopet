@@ -1,15 +1,11 @@
 package com.octopet.app
 
-import android.app.Application
-import android.util.Log
-import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.octopet.app.data.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import java.time.LocalDate
 import kotlin.random.Random
 
 enum class OAuthStep { IDLE, REQUESTING, AWAITING_AUTH, FETCHING_DATA }
@@ -28,9 +24,7 @@ data class UiState(
     val verificationUri: String   = "https://github.com/login/device",
 )
 
-class MainViewModel(app: Application) : AndroidViewModel(app) {
-
-    private val repo = GitHubRepository(app)
+class MainViewModel(private val store: PetStore) : ViewModel() {
 
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state
@@ -38,8 +32,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     init {
         // Auto-login if token already saved
         viewModelScope.launch {
-            val (_, token) = repo.credentials.first()
-            if (token.isNotEmpty()) {
+            val token = store.token()
+            if (token != null) {
                 val profile = ensurePetProfile()
                 _state.value = _state.value.copy(onboarded = true, isLoading = true)
                 refresh(token, profile)
@@ -64,7 +58,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         userCode        = code.userCode,
                         verificationUri = code.verificationUri,
                     )
-                    pollForToken(code.deviceCode, code.interval).collect { poll ->
+                    pollForToken(code.deviceCode, code.interval, code.expiresIn).collect { poll ->
                         when (poll) {
                             is AuthPollResult.Pending -> { /* keep waiting */ }
                             is AuthPollResult.Success -> {
@@ -73,7 +67,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                                     onboarded = true,
                                     isLoading = true,
                                 )
-                                repo.saveCredentials("", poll.token)
+                                store.saveCredentials("", poll.token)
                                 val profile = ensurePetProfile()
                                 refresh(poll.token, profile)
                             }
@@ -94,8 +88,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun retry() {
         viewModelScope.launch {
-            val (_, token) = repo.credentials.first()
-            if (token.isNotEmpty()) {
+            val token = store.token()
+            if (token != null) {
                 val profile = ensurePetProfile()
                 _state.value = _state.value.copy(isLoading = true, error = null)
                 refresh(token, profile)
@@ -105,7 +99,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun signOut() {
         viewModelScope.launch {
-            repo.clearCredentials()
+            store.clear()
             _state.value = UiState()
         }
     }
@@ -114,13 +108,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     // Load the persisted PetProfile, or create+persist a fresh one (mystery-box roll).
     private suspend fun ensurePetProfile(): PetProfile {
-        repo.petProfile.first()?.let { return it }
+        store.petProfile()?.let { return it }
         val fresh = PetProfile(
-            signupDate  = LocalDate.now(),
+            signupDate  = today(),
             variantSeed = Random.nextLong(),
         )
-        repo.savePetProfile(fresh)
-        Log.d("OctoPet", "rolled mystery box: seed=${fresh.variantSeed} signup=${fresh.signupDate}")
+        store.savePetProfile(fresh)
         return fresh
     }
 
@@ -144,7 +137,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     issues             = data.issues,
                 )
                 // Persist the resolved username alongside the token
-                repo.saveCredentials(data.username, token)
+                store.saveCredentials(data.username, token)
 
                 _state.value = _state.value.copy(
                     isLoading = false,

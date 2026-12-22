@@ -1,6 +1,6 @@
 package com.octopet.app.data
 
-import java.time.LocalDate
+import kotlinx.datetime.LocalDate
 
 // ── Pet system ───────────────────────────────────────────────
 

@@ -14,4 +14,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "Octopet"
-include(":app")
+include(":app", ":shared")

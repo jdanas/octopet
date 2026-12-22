@@ -1,7 +1,5 @@
 package com.octopet.app.ui.screens
 
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -12,7 +10,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -31,7 +31,8 @@ fun OnboardingScreen(
     onStartOAuth: () -> Unit,
 ) {
     var step by remember { mutableIntStateOf(0) }
-    val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
+    val clipboard = LocalClipboardManager.current
 
     val steps = listOf(
         OnboardingStep(
@@ -266,9 +267,9 @@ fun OnboardingScreen(
                 // "Open in browser" shortcut button
                 OutlinedButton(
                     onClick = {
-                        context.startActivity(
-                            Intent(Intent.ACTION_VIEW, Uri.parse(uiState.verificationUri))
-                        )
+                        // Copied so it can be pasted on GitHub after leaving the app.
+                        clipboard.setText(AnnotatedString(uiState.userCode))
+                        uriHandler.openUri(uiState.verificationUri)
                     },
                     modifier = Modifier
                         .fillMaxWidth()
@@ -278,7 +279,7 @@ fun OnboardingScreen(
                         brush = androidx.compose.ui.graphics.SolidColor(Ink),
                     ),
                 ) {
-                    Text("Open github.com/login/device ↗", color = Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Copy code and open GitHub ↗", color = Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 }
             } else {
                 Button(

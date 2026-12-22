@@ -21,3 +21,9 @@ android/**/*.iml
 
 # Design tool internals
 chat1.md
+
+# Shared module and iOS build artifacts
+android/shared/build/
+android/.kotlin/
+ios/build/
+xcuserdata/

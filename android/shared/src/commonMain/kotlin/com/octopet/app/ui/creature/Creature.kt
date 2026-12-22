@@ -16,6 +16,7 @@ import androidx.compose.ui.unit.dp
 import com.octopet.app.data.PetMood
 import com.octopet.app.data.PetStage
 import com.octopet.app.ui.theme.*
+import kotlin.math.PI
 import kotlin.math.sin
 
 // All drawing uses a 200×200 virtual coordinate space (matching the SVG viewBox),
@@ -105,7 +106,7 @@ fun OctoPet(
 
     val wigglePhase by infiniteTransition.animateFloat(
         initialValue = 0f,
-        targetValue = (2f * Math.PI).toFloat(),
+        targetValue = (2.0 * PI).toFloat(),
         animationSpec = infiniteRepeatable(
             animation = tween(wiggleDuration, easing = LinearEasing),
             repeatMode = RepeatMode.Restart,
@@ -239,7 +240,7 @@ private fun DrawScope.drawSprout(s: Float, mood: PetMood, v: OctoVariant, phase:
     drawOval(v.belly, topLeft = Offset((80 + headDx) * s, 105 * s), size = Size(40 * s, 30 * s))
     // Side leaves flutter slightly out of phase.
     val leafL = sin(phase + 0.6f) * 1.5f
-    val leafR = sin(phase + 0.6f + Math.PI.toFloat()) * 1.5f
+    val leafR = sin(phase + 0.6f + PI.toFloat()) * 1.5f
     drawOval(v.body, topLeft = Offset(54 * s, (101 + leafL) * s), size = Size(36 * s, 18 * s))
     drawOval(v.body, topLeft = Offset(110 * s, (101 + leafR) * s), size = Size(36 * s, 18 * s))
     drawEye(91f + headDx, 110f, 3f, mood, s, blink)
