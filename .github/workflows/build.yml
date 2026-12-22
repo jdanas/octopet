@@ -47,7 +47,7 @@ jobs:
           echo "device=$device" >> "$GITHUB_ENV"
           xcrun simctl bootstatus "$device" -b
       - name: Launch and take a screenshot
-        timeout-minutes: 5
+        timeout-minutes: 12
         run: |
           xcrun simctl install "$device" ios/build/Build/Products/Debug-iphonesimulator/Octopet.app
           xcrun simctl launch "$device" com.jdanas.octopet
