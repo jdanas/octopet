@@ -1,5 +1,11 @@
 package com.octopet.app.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -7,12 +13,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -20,7 +28,9 @@ import androidx.compose.ui.unit.sp
 import com.octopet.app.data.*
 import com.octopet.app.ui.components.*
 import com.octopet.app.ui.creature.OctoPet
+import com.octopet.app.ui.creature.PetReaction
 import com.octopet.app.ui.theme.*
+import kotlinx.coroutines.delay
 
 @Composable
 fun HomeScreen(
@@ -46,6 +56,15 @@ fun HomeScreen(
         PetMood.SLEEPING to "zzz... code a bit, I'll wake up.",
         PetMood.EXCITED  to "LET'S GO! You're on fire today!",
     )[state.mood] ?: ""
+
+    // What the pet says about being touched, for a moment. A new list restarts the timer even for the same line.
+    var reply by remember { mutableStateOf<List<String>?>(null) }
+    LaunchedEffect(reply) {
+        if (reply != null) {
+            delay(2800)
+            reply = null
+        }
+    }
 
     val recentGrid = grid.takeLast(20)
 
@@ -107,6 +126,8 @@ fun HomeScreen(
                             mood = state.mood,
                             size = 180.dp,
                             variantSeed = state.variantSeed,
+                            interactive = true,
+                            onReaction = { reply = listOf(it.line(user.displayName.split(" ").first())) },
                         )
                     }
 
@@ -120,13 +141,15 @@ fun HomeScreen(
                             .padding(horizontal = 14.dp, vertical = 10.dp),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text(
-                            text = "\"$speechMessage\"",
-                            color = Ink,
-                            fontSize = 14.sp,
-                            fontStyle = FontStyle.Italic,
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                        )
+                        // Keeps the bubble as tall as the usual message, so a shorter reply doesn't move the page.
+                        SpeechText(speechMessage, Modifier.alpha(0f).clearAndSetSemantics {})
+                        AnimatedContent(
+                            targetState = reply?.first() ?: speechMessage,
+                            transitionSpec = { (fadeIn() + scaleIn(initialScale = 0.9f)) togetherWith fadeOut() using SizeTransform(clip = false) },
+                            contentAlignment = Alignment.Center,
+                        ) { message ->
+                            SpeechText(message)
+                        }
                     }
 
                     // Evolution progress
@@ -324,4 +347,30 @@ private fun ActivityRow(item: ActivityItem) {
             )
         }
     }
+}
+
+@Composable
+private fun SpeechText(message: String, modifier: Modifier = Modifier) {
+    Text(
+        text = "\"$message\"",
+        modifier = modifier,
+        color = Ink,
+        fontSize = 14.sp,
+        fontStyle = FontStyle.Italic,
+        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+    )
+}
+
+private fun PetReaction.line(name: String): String = when (this) {
+    PetReaction.HOP      -> "Boing!"
+    PetReaction.FLIP     -> "Did you see that flip?"
+    PetReaction.WAVE     -> "Hi, $name!"
+    PetReaction.GIGGLE   -> "Hehe, that tickles!"
+    PetReaction.INK      -> "Oops. I inked a little."
+    PetReaction.DIZZY    -> "Whoa... the room is spinning."
+    PetReaction.PETTED   -> "Mmm, right there."
+    PetReaction.PEEK     -> "Five more minutes..."
+    PetReaction.WAKE     -> "I'm up! I'm up!"
+    PetReaction.EGG_ROCK -> "Something moved in there!"
+    PetReaction.EGG_HOP  -> "It knocked back!"
 }

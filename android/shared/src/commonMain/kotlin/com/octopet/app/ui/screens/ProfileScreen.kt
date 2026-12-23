@@ -95,6 +95,7 @@ fun ProfileScreen(
                     mood = PetMood.HAPPY,
                     size = 120.dp,
                     variantSeed = state.variantSeed,
+                    interactive = true,
                 )
                 Spacer(Modifier.height(8.dp))
                 Text(

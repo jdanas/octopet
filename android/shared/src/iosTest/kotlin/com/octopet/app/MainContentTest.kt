@@ -4,6 +4,7 @@ package com.octopet.app
 
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runComposeUiTest
@@ -36,5 +37,18 @@ class MainContentTest {
         open("Goals", "Your targets")
         open("Badges", "Century Club")
         open("Profile", "@octocoder")
+    }
+
+    @Test
+    fun thePetAnswersATap() = runComposeUiTest {
+        mainClock.autoAdvance = false
+        setContent {
+            OctopetTheme { MainContent(UiState(onboarded = true, user = MockData.user), onRetryBadges = {}, onSignOut = {}) }
+        }
+
+        // AppState starts as an egg.
+        onNodeWithContentDescription("Your egg").performClick()
+        mainClock.advanceTimeBy(500)
+        onNodeWithText("Something moved in there!", substring = true).assertIsDisplayed()
     }
 }
