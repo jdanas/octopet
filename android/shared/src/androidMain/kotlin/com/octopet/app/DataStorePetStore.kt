@@ -2,13 +2,17 @@ package com.octopet.app
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.octopet.app.data.Goal
 import com.octopet.app.data.PetProfile
 import com.octopet.app.data.PetStore
+import com.octopet.app.data.decodeGoals
+import com.octopet.app.data.encode
 import kotlinx.coroutines.flow.first
 import kotlinx.datetime.LocalDate
 
@@ -16,20 +20,21 @@ private val Context.dataStore: DataStore<Preferences> by preferencesDataStore("o
 
 private val KEY_USERNAME     = stringPreferencesKey("github_username")
 private val KEY_TOKEN        = stringPreferencesKey("github_token")
-private val KEY_SIGNUP_DATE  = stringPreferencesKey("pet_signup_date")
-private val KEY_VARIANT_SEED = longPreferencesKey("pet_variant_seed")
+
+private fun goalsKey(username: String)     = stringPreferencesKey("goals/$username")
+// The suffix is "/<username>". Without it, they hold the single pet saved by earlier versions.
+private fun signupDateKey(suffix: String)  = stringPreferencesKey("pet_signup_date$suffix")
+private fun variantSeedKey(suffix: String) = longPreferencesKey("pet_variant_seed$suffix")
 
 class DataStorePetStore(private val context: Context) : PetStore {
 
     override suspend fun token(): String? =
         context.dataStore.data.first()[KEY_TOKEN]?.takeIf { it.isNotEmpty() }
 
-    override suspend fun petProfile(): PetProfile? {
-        val prefs = context.dataStore.data.first()
-        val date = prefs[KEY_SIGNUP_DATE]?.let { LocalDate.Formats.ISO.parseOrNull(it) }
-        val seed = prefs[KEY_VARIANT_SEED]
-        return if (date != null && seed != null) PetProfile(date, seed) else null
-    }
+    override suspend fun petProfile(username: String): PetProfile? =
+        context.dataStore.edit { prefs ->
+            prefs.assignOldPet(prefs[KEY_USERNAME]?.ifEmpty { null } ?: username)
+        }.readPet("/$username")
 
     override suspend fun saveCredentials(username: String, token: String) {
         context.dataStore.edit { prefs ->
@@ -38,14 +43,41 @@ class DataStorePetStore(private val context: Context) : PetStore {
         }
     }
 
-    override suspend fun savePetProfile(profile: PetProfile) {
-        context.dataStore.edit { prefs ->
-            prefs[KEY_SIGNUP_DATE]  = profile.signupDate.toString()
-            prefs[KEY_VARIANT_SEED] = profile.variantSeed
-        }
+    override suspend fun savePetProfile(username: String, profile: PetProfile) {
+        context.dataStore.edit { it.writePet("/$username", profile) }
     }
 
-    override suspend fun clear() {
-        context.dataStore.edit { it.clear() }
+    override suspend fun goals(username: String): List<Goal>? =
+        context.dataStore.data.first()[goalsKey(username)]?.let(::decodeGoals)
+
+    override suspend fun saveGoals(username: String, goals: List<Goal>) {
+        context.dataStore.edit { it[goalsKey(username)] = goals.encode() }
     }
+
+    override suspend fun signOut() {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_USERNAME]?.ifEmpty { null }?.let { prefs.assignOldPet(it) }
+            prefs.remove(KEY_USERNAME)
+            prefs.remove(KEY_TOKEN)
+        }
+    }
+}
+
+private fun Preferences.readPet(suffix: String): PetProfile? {
+    val date = this[signupDateKey(suffix)]?.let { LocalDate.Formats.ISO.parseOrNull(it) }
+    val seed = this[variantSeedKey(suffix)]
+    return if (date != null && seed != null) PetProfile(date, seed) else null
+}
+
+private fun MutablePreferences.writePet(suffix: String, pet: PetProfile) {
+    this[signupDateKey(suffix)]  = pet.signupDate.toString()
+    this[variantSeedKey(suffix)] = pet.variantSeed
+}
+
+/** Gives the pet saved by earlier versions, which kept only one, to the account that owns it. */
+private fun MutablePreferences.assignOldPet(owner: String) {
+    val pet = readPet("") ?: return
+    writePet("/$owner", pet)
+    remove(signupDateKey(""))
+    remove(variantSeedKey(""))
 }

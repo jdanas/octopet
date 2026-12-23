@@ -54,18 +54,48 @@ data class Stats(
     // Current calendar month — `prs` and `issues` above cover the last 12 months.
     val prsThisMonth: Int,
     val issuesThisMonth: Int,
+    val reviewsThisMonth: Int,
 )
 
 // ── Goals ────────────────────────────────────────────────────
 
-data class Goal(
-    val id: String,
-    val name: String,
-    val target: Int,
-    val current: Int,
-    val unit: String,
-    val period: String,
-)
+/** What a goal can count. Saved by [name], so renaming an entry loses people's goals. */
+enum class GoalKind(val label: String, val unit: String, val period: String, val suggestedTarget: Int) {
+    WEEK_CONTRIBUTIONS("Weekly contributions", "contributions", "last 7 days", 40),
+    STREAK("Streak", "days", "in a row", 30),
+    MONTH_PRS("Pull requests", "PRs", "this month", 8),
+    MONTH_ISSUES("Issues opened", "issues", "this month", 10),
+    MONTH_REVIEWS("Code reviews", "reviews", "this month", 5);
+
+    fun progress(stats: Stats): Int = when (this) {
+        WEEK_CONTRIBUTIONS -> stats.thisWeek
+        STREAK             -> stats.currentStreak
+        MONTH_PRS          -> stats.prsThisMonth
+        MONTH_ISSUES       -> stats.issuesThisMonth
+        MONTH_REVIEWS      -> stats.reviewsThisMonth
+    }
+}
+
+/** At most one per [kind]. */
+data class Goal(val kind: GoalKind, val target: Int)
+
+val DEFAULT_GOALS = listOf(
+    GoalKind.WEEK_CONTRIBUTIONS, GoalKind.STREAK, GoalKind.MONTH_PRS, GoalKind.MONTH_ISSUES,
+).map { Goal(it, it.suggestedTarget) }
+
+/** Adds [goal], or changes the target of the one with the same kind. */
+fun List<Goal>.with(goal: Goal): List<Goal> =
+    if (any { it.kind == goal.kind }) map { if (it.kind == goal.kind) goal else it } else this + goal
+
+/** For storage, such as "STREAK=30,MONTH_PRS=8". */
+internal fun List<Goal>.encode(): String = joinToString(",") { "${it.kind.name}=${it.target}" }
+
+/** Skips anything it can't read, such as a kind saved by a newer version. */
+internal fun decodeGoals(text: String): List<Goal> = text.split(",").mapNotNull { entry ->
+    val kind   = GoalKind.entries.find { it.name == entry.substringBefore("=") }
+    val target = entry.substringAfter("=").toIntOrNull()
+    if (kind != null && target != null && target > 0) Goal(kind, target) else null
+}
 
 // ── Badges ───────────────────────────────────────────────────
 

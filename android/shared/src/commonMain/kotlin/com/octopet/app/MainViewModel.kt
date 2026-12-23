@@ -3,6 +3,7 @@ package com.octopet.app
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.octopet.app.data.*
+import io.ktor.client.HttpClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -11,6 +12,9 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlin.random.Random
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 
 enum class OAuthStep { IDLE, REQUESTING, AWAITING_AUTH, FETCHING_DATA }
 
@@ -18,10 +22,16 @@ data class UiState(
     val onboarded: Boolean        = false,
     val isLoading: Boolean        = false,
     val error: String?            = null,
+    // GitHub stopped accepting the saved sign-in, so retrying can't help.
+    val accessEnded: Boolean      = false,
+    // Fetching again while the last data stays on screen, because the user pulled down.
+    val isRefreshing: Boolean     = false,
+    val refreshError: String?     = null,
     val appState: AppState        = AppState(),
     val user: User?               = null,
     val grid: List<List<Int>>     = MockData.generateContributionGrid(),
     val activity: List<ActivityItem> = emptyList(),
+    val goals: List<Goal>         = DEFAULT_GOALS,
     val badges: BadgesState       = BadgesState.Loading,
     // OAuth device flow
     val oauthStep: OAuthStep      = OAuthStep.IDLE,
@@ -29,21 +39,32 @@ data class UiState(
     val verificationUri: String   = "https://github.com/login/device",
 )
 
-class MainViewModel(private val store: PetStore) : ViewModel() {
+// Reopening the app sooner than this keeps what is on screen.
+private val STALE_AFTER = 1.minutes
+
+class MainViewModel(
+    private val store: PetStore,
+    private val http: HttpClient = client,
+    private val clock: TimeSource = TimeSource.Monotonic,
+) : ViewModel() {
 
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state
 
+    private var loadJob: Job? = null
     private var badgesJob: Job? = null
+    private var pet: PetProfile? = null
+    private var lastLoad: TimeMark? = null
+    // The contributions the badges on screen were worked out from.
+    private var badgesGrid: List<List<Int>>? = null
 
     init {
         // Auto-login if token already saved
-        viewModelScope.launch {
+        loadJob = viewModelScope.launch {
             val token = store.token()
             if (token != null) {
-                val profile = ensurePetProfile()
                 _state.value = _state.value.copy(onboarded = true, isLoading = true)
-                refresh(token, profile)
+                load(token)
             }
         }
     }
@@ -51,9 +72,9 @@ class MainViewModel(private val store: PetStore) : ViewModel() {
     // ── OAuth Device Flow ────────────────────────────────────────────────────
 
     fun startOAuth() {
-        viewModelScope.launch {
+        loadJob = viewModelScope.launch {
             _state.value = _state.value.copy(oauthStep = OAuthStep.REQUESTING, error = null)
-            when (val result = requestDeviceCode()) {
+            when (val result = requestDeviceCode(http)) {
                 is ApiResult.Error   -> _state.value = _state.value.copy(
                     oauthStep = OAuthStep.IDLE,
                     error = result.message,
@@ -65,7 +86,7 @@ class MainViewModel(private val store: PetStore) : ViewModel() {
                         userCode        = code.userCode,
                         verificationUri = code.verificationUri,
                     )
-                    pollForToken(code.deviceCode, code.interval, code.expiresIn).collect { poll ->
+                    pollForToken(code.deviceCode, code.interval, code.expiresIn, http).collect { poll ->
                         when (poll) {
                             is AuthPollResult.Pending -> { /* keep waiting */ }
                             is AuthPollResult.Success -> {
@@ -75,8 +96,7 @@ class MainViewModel(private val store: PetStore) : ViewModel() {
                                     isLoading = true,
                                 )
                                 store.saveCredentials("", poll.token)
-                                val profile = ensurePetProfile()
-                                refresh(poll.token, profile)
+                                load(poll.token)
                             }
                             is AuthPollResult.Expired -> _state.value = _state.value.copy(
                                 oauthStep = OAuthStep.IDLE,
@@ -94,67 +114,119 @@ class MainViewModel(private val store: PetStore) : ViewModel() {
     }
 
     fun retry() {
-        viewModelScope.launch {
-            val token = store.token()
-            if (token != null) {
-                val profile = ensurePetProfile()
-                _state.value = _state.value.copy(isLoading = true, error = null)
-                refresh(token, profile)
-            }
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch {
+            val token = store.token() ?: return@launch
+            _state.update { it.copy(isLoading = true, error = null) }
+            load(token)
         }
+    }
+
+    /** The user pulled down to refresh. */
+    fun refresh() {
+        badgesGrid = null
+        _state.update { it.copy(isRefreshing = true, refreshError = null) }
+        // A load that is already running clears isRefreshing when it ends.
+        if (loadJob?.isActive == true) return
+        loadJob = viewModelScope.launch { reload(quiet = false) }
+    }
+
+    /** The app came back to the front, maybe days later. */
+    fun onResume() {
+        val stale = (lastLoad ?: return).elapsedNow() >= STALE_AFTER
+        if (!stale || loadJob?.isActive == true) return
+        loadJob = viewModelScope.launch { reload(quiet = true) }
+    }
+
+    fun dismissRefreshError() = _state.update { it.copy(refreshError = null) }
+
+    fun setGoals(goals: List<Goal>) {
+        val username = _state.value.user?.username ?: return
+        _state.update { it.copy(goals = goals) }
+        viewModelScope.launch { store.saveGoals(username, goals) }
     }
 
     fun retryBadges() {
         viewModelScope.launch {
             val username = _state.value.user?.username ?: return@launch
             val token = store.token() ?: return@launch
-            loadBadges(username, token, ensurePetProfile())
+            loadBadges(username, token, pet ?: return@launch)
         }
     }
 
     fun signOut() {
+        loadJob?.cancel()
         badgesJob?.cancel()
+        pet = null
+        lastLoad = null
+        badgesGrid = null
         viewModelScope.launch {
-            store.clear()
+            store.signOut()
             _state.value = UiState()
         }
     }
 
     // ── Private helpers ──────────────────────────────────────────────────────
 
-    // Load the persisted PetProfile, or create+persist a fresh one (mystery-box roll).
-    private suspend fun ensurePetProfile(): PetProfile {
-        store.petProfile()?.let { return it }
+    // Load the account's PetProfile, or create+persist a fresh one (mystery-box roll).
+    private suspend fun ensurePetProfile(username: String): PetProfile {
+        store.petProfile(username)?.let { return it }
         val fresh = PetProfile(
             signupDate  = today(),
             variantSeed = Random.nextLong(),
         )
-        store.savePetProfile(fresh)
+        store.savePetProfile(username, fresh)
         return fresh
     }
 
     // Runs after the main load so the many extra requests badges need never hold up Home.
     private fun loadBadges(username: String, token: String, profile: PetProfile) {
         badgesJob?.cancel()
-        _state.update { it.copy(badges = BadgesState.Loading) }
+        // Badges already on screen stay there while they are checked again.
+        val before = (_state.value.badges as? BadgesState.Loaded)?.badges.orEmpty().associateBy { it.id }
+        if (before.isEmpty()) _state.update { it.copy(badges = BadgesState.Loading) }
         badgesJob = viewModelScope.launch {
-            fetchBadges(username, token, profile.signupDate.toString()).flowOn(Dispatchers.Default).collect { result ->
+            fetchBadges(username, token, profile.signupDate.toString(), http).flowOn(Dispatchers.Default).collect { result ->
                 val badges = when (result) {
-                    is ApiResult.Error   -> BadgesState.Failed(result.message)
-                    is ApiResult.Success -> BadgesState.Loaded(result.data)
+                    is ApiResult.Error   -> {
+                        badgesGrid = null
+                        if (before.isEmpty()) BadgesState.Failed(result.message) else return@collect
+                    }
+                    is ApiResult.Success -> BadgesState.Loaded(
+                        result.data.map { if (it.unchecked) before[it.id] ?: it else it }
+                    )
                 }
                 _state.update { it.copy(badges = badges) }
             }
         }
     }
 
-    private suspend fun refresh(token: String, profile: PetProfile) {
-        when (val result = fetchGitHubData(token, profile.signupDate)) {
-            is ApiResult.Error   -> _state.value = _state.value.copy(
-                isLoading = false,
-                error     = result.message,
-                oauthStep = OAuthStep.IDLE,
-            )
+    private suspend fun reload(quiet: Boolean) {
+        val token = store.token() ?: return
+        load(token, keepOnError = true, quiet = quiet)
+    }
+
+    /** With [keepOnError], a failure leaves the last data up, and [quiet] doesn't mention it either. */
+    private suspend fun load(token: String, keepOnError: Boolean = false, quiet: Boolean = false) {
+        lateinit var profile: PetProfile
+        val fetched = fetchGitHubData(token, http) { login ->
+            profile = ensurePetProfile(login)
+            profile.signupDate
+        }
+        when (val result = fetched) {
+            is ApiResult.Error -> _state.update {
+                if (keepOnError && !result.accessEnded) {
+                    it.copy(isRefreshing = false, refreshError = if (quiet) null else result.message)
+                } else {
+                    it.copy(
+                        isLoading    = false,
+                        isRefreshing = false,
+                        error        = result.message,
+                        accessEnded  = result.accessEnded,
+                        oauthStep    = OAuthStep.IDLE,
+                    )
+                }
+            }
             is ApiResult.Success -> {
                 val data  = result.data
                 val stats = Stats(
@@ -168,17 +240,25 @@ class MainViewModel(private val store: PetStore) : ViewModel() {
                     issues             = data.issues,
                     prsThisMonth       = data.prsThisMonth,
                     issuesThisMonth    = data.issuesThisMonth,
+                    reviewsThisMonth   = data.reviewsThisMonth,
                 )
                 // Persist the resolved username alongside the token
                 store.saveCredentials(data.username, token)
+                pet = profile
+                val goals = store.goals(data.username) ?: DEFAULT_GOALS
+                lastLoad = clock.markNow()
 
                 _state.value = _state.value.copy(
                     isLoading = false,
+                    isRefreshing = false,
+                    refreshError = null,
                     error     = null,
+                    accessEnded = false,
                     oauthStep = OAuthStep.IDLE,
                     user      = User(data.username, data.displayName, data.joinedAt),
                     grid      = data.grid,
                     activity  = data.recentActivity,
+                    goals     = goals,
                     appState  = AppState(
                         family           = PetFamily.OCTO,
                         stage            = stageForContribs(data.petContributions),
@@ -189,7 +269,11 @@ class MainViewModel(private val store: PetStore) : ViewModel() {
                         variantSeed      = profile.variantSeed,
                     ),
                 )
-                loadBadges(data.username, token, profile)
+                // Checking badges takes minutes on long histories, so only do it when something changed.
+                if (badgesGrid != data.grid && badgesJob?.isActive != true) {
+                    badgesGrid = data.grid
+                    loadBadges(data.username, token, profile)
+                }
             }
         }
     }

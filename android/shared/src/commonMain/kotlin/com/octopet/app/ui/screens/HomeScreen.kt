@@ -4,7 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -28,7 +27,7 @@ fun HomeScreen(
     state: AppState,
     grid: List<List<Int>>,
     user: User = MockData.user,
-    activity: List<ActivityItem> = MockData.activity,
+    activity: List<ActivityItem>,
 ) {
     val stageIdx = PetStage.entries.indexOf(state.stage)
     val nextStage = PetStage.entries.getOrNull(stageIdx + 1)
@@ -80,15 +79,6 @@ fun HomeScreen(
                         fontWeight = FontWeight.Bold,
                         letterSpacing = (-0.5).sp,
                     )
-                }
-                IconButton(
-                    onClick = {},
-                    modifier = Modifier
-                        .size(40.dp)
-                        .border(1.dp, PaperLine, CircleShape)
-                        .background(Color.White, CircleShape),
-                ) {
-                    Text("🔔", fontSize = 16.sp)
                 }
             }
 
@@ -249,7 +239,7 @@ fun HomeScreen(
                     )
                 }
                 Spacer(Modifier.height(12.dp))
-                Heatmap(grid = recentGrid, cellSize = 11.dp, gap = 3.dp)
+                Heatmap(grid = recentGrid, gap = 3.dp)
                 Spacer(Modifier.height(10.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -272,13 +262,21 @@ fun HomeScreen(
             // Activity feed
             OctoCard(modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth()) {
                 Text(
-                    "Today's activity",
+                    "Recent activity",
                     color = Ink,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
                 Spacer(Modifier.height(10.dp))
-                activity.take(3).forEachIndexed { i, item ->
+                if (activity.isEmpty()) {
+                    Text(
+                        "Nothing here yet. Push a commit or open a pull request, and it will show up here.",
+                        color = InkMuted,
+                        fontSize = 13.sp,
+                        lineHeight = 19.sp,
+                    )
+                }
+                activity.forEachIndexed { i, item ->
                     if (i > 0) HorizontalDivider(color = PaperLine, thickness = 1.dp)
                     ActivityRow(item)
                 }

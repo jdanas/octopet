@@ -26,7 +26,7 @@ private const val COMMITS_PER_PAGE = 100
 // GitHub search never returns more than 1,000 results.
 private const val MAX_COMMIT_PAGES = 10
 // Each year is a full contribution calendar, so split long histories to keep queries cheap.
-private const val YEARS_PER_QUERY = 5
+internal const val YEARS_PER_QUERY = 5
 private val SEARCH_PAUSE = 8.seconds
 private val SEARCH_RETRY_WAIT = 60.seconds
 
@@ -122,6 +122,7 @@ private suspend fun fetchHistory(
 ): BadgeHistory {
     val totals = postGraphQl(
         token,
+        "badge totals",
         BADGE_TOTALS_QUERY,
         buildJsonObject {
             put("publicWork", "author:$login is:public")
@@ -133,11 +134,7 @@ private suspend fun fetchHistory(
 
     val years     = viewer.obj("contributionsCollection").getValue("contributionYears").jsonArray
         .map { it.jsonPrimitive.int }
-    val days      = mutableMapOf<String, Int>()
-    for (chunk in years.chunked(YEARS_PER_QUERY)) {
-        val calendars = postGraphQl(token, calendarQuery(chunk), http = http).obj("viewer")
-        for (year in chunk) addDays(calendars.obj("y$year"), days)
-    }
+    val days      = fetchDays(token, years, http).mapKeys { it.key.toString() }
 
     val languages = buildSet {
         for (field in listOf("repositories", "repositoriesContributedTo")) {
@@ -188,14 +185,6 @@ private class CommitSearch(private val token: String, private val http: HttpClie
                 if (retriesLeft-- == 0) return null
                 delay(SEARCH_RETRY_WAIT)
             }
-        }
-    }
-}
-
-private fun addDays(collection: JsonObject, into: MutableMap<String, Int>) {
-    for (week in collection.obj("contributionCalendar").getValue("weeks").jsonArray) {
-        for (day in week.jsonObject.getValue("contributionDays").jsonArray) {
-            into[day.jsonObject.string("date")] = day.jsonObject.primitive("contributionCount").int
         }
     }
 }

@@ -1,14 +1,18 @@
 package com.octopet.app
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.octopet.app.data.*
 import com.octopet.app.ui.screens.*
@@ -26,18 +30,31 @@ fun OctopetApp(store: PetStore) {
 @Composable
 private fun OctopetApp(vm: MainViewModel) {
     val state by vm.state.collectAsState()
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.onResume() }
 
     when {
         !state.onboarded -> OnboardingScreen(uiState = state, onStartOAuth = vm::startOAuth)
         state.isLoading  -> LoadingScreen()
-        state.error != null -> ErrorScreen(message = state.error!!, onRetry = vm::retry)
-        else -> MainContent(state = state, onRetryBadges = vm::retryBadges, onSignOut = vm::signOut)
+        state.error != null -> ErrorScreen(
+            message = state.error!!,
+            accessEnded = state.accessEnded,
+            onRetry = vm::retry,
+            onSignInAgain = vm::signOut,
+        )
+        else -> MainContent(
+            state = state,
+            onRetryBadges = vm::retryBadges,
+            onSignOut = vm::signOut,
+            onRefresh = vm::refresh,
+            onRefreshErrorShown = vm::dismissRefreshError,
+            onGoalsChange = vm::setGoals,
+        )
     }
 }
 
 @Composable
 private fun LoadingScreen() {
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxSize().background(Paper), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
             CircularProgressIndicator(color = Ink, strokeWidth = 2.dp)
             Text("Hatching your pet…", color = InkMuted, fontSize = 14.sp)
@@ -46,45 +63,82 @@ private fun LoadingScreen() {
 }
 
 @Composable
-private fun ErrorScreen(message: String, onRetry: () -> Unit) {
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+internal fun ErrorScreen(
+    message: String,
+    accessEnded: Boolean,
+    onRetry: () -> Unit,
+    onSignInAgain: () -> Unit,
+) {
+    Box(Modifier.fillMaxSize().background(Paper), contentAlignment = Alignment.Center) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier.padding(32.dp),
         ) {
-            Text("Could not fetch data", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = Ink)
-            Text(message, fontSize = 13.sp, color = InkMuted)
+            Text(
+                if (accessEnded) "GitHub signed you out" else "Could not fetch data",
+                fontSize = 18.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = Ink,
+            )
+            Text(
+                if (accessEnded) "Your pet is safe. Sign in again to see it." else message,
+                fontSize = 13.sp,
+                color = InkMuted,
+            )
             Button(
-                onClick = onRetry,
+                onClick = if (accessEnded) onSignInAgain else onRetry,
                 shape = RoundedCornerShape(24.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Ink, contentColor = Paper),
             ) {
-                Text("Retry")
+                Text(if (accessEnded) "Sign in again" else "Retry")
+            }
+            if (!accessEnded) {
+                TextButton(onClick = onSignInAgain) { Text("Sign in again", color = InkMuted) }
             }
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun MainContent(state: UiState, onRetryBadges: () -> Unit, onSignOut: () -> Unit) {
+internal fun MainContent(
+    state: UiState,
+    onRetryBadges: () -> Unit,
+    onSignOut: () -> Unit,
+    onRefresh: () -> Unit = {},
+    onRefreshErrorShown: () -> Unit = {},
+    onGoalsChange: (List<Goal>) -> Unit = {},
+) {
     var activeTab by remember { mutableStateOf(Tab.HOME) }
+    val snackbar = remember { SnackbarHostState() }
+    LaunchedEffect(state.refreshError) {
+        if (state.refreshError != null) {
+            snackbar.showSnackbar("Couldn't refresh: ${state.refreshError}")
+            onRefreshErrorShown()
+        }
+    }
 
     Scaffold(
         containerColor = Paper,
+        snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
             OctopetTabBar(activeTab = activeTab, onTabSelected = { activeTab = it })
         },
     ) { innerPadding ->
-        Box(modifier = Modifier.padding(bottom = innerPadding.calculateBottomPadding())) {
+        PullToRefreshBox(
+            isRefreshing = state.isRefreshing,
+            onRefresh = onRefresh,
+            modifier = Modifier.padding(bottom = innerPadding.calculateBottomPadding()),
+        ) {
             when (activeTab) {
                 Tab.HOME    -> HomeScreen(
                     state = state.appState,
                     grid = state.grid,
                     user = state.user ?: com.octopet.app.data.MockData.user,
-                    activity = state.activity.ifEmpty { com.octopet.app.data.MockData.activity },
+                    activity = state.activity,
                 )
-                Tab.GOALS   -> GoalsScreen(stats = state.appState.stats)
+                Tab.GOALS   -> GoalsScreen(state.goals, state.appState.stats, onGoalsChange)
                 Tab.BADGES  -> BadgesScreen(state = state.badges, onRetry = onRetryBadges)
                 Tab.PROFILE -> ProfileScreen(
                     state = state.appState,

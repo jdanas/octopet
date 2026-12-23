@@ -8,11 +8,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -37,6 +39,22 @@ fun ProfileScreen(
         is BadgesState.Failed -> "–"
     }
 
+    var confirmSignOut by remember { mutableStateOf(false) }
+    if (confirmSignOut) {
+        AlertDialog(
+            onDismissRequest = { confirmSignOut = false },
+            title = { Text("Sign out?") },
+            text = { Text("Your pet stays on this phone and comes back when you sign in again as @${user.username}.") },
+            confirmButton = {
+                TextButton(onClick = { confirmSignOut = false; onSignOut() }) { Text("Sign out", color = Coral) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmSignOut = false }) { Text("Cancel", color = Ink) }
+            },
+            containerColor = Paper,
+        )
+    }
+
     PaperBg {
         Column(
             modifier = Modifier
@@ -54,8 +72,9 @@ fun ProfileScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(
-                    onClick = onSignOut,
+                    onClick = { confirmSignOut = true },
                     modifier = Modifier
+                        .semantics { contentDescription = "Sign out" }
                         .size(40.dp)
                         .border(1.dp, PaperLine, CircleShape)
                         .background(Color.White, CircleShape),
@@ -158,7 +177,7 @@ fun ProfileScreen(
                     )
                 }
                 Spacer(Modifier.height(12.dp))
-                Heatmap(grid = grid, cellSize = 6.dp, gap = 2.dp)
+                Heatmap(grid = grid, gap = 1.5.dp)
             }
         }
     }

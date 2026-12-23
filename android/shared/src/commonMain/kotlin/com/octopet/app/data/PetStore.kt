@@ -5,13 +5,18 @@ interface PetStore {
     /** The saved GitHub token, or null when signed out. */
     suspend fun token(): String?
 
-    /** The pet rolled at sign-up, or null before the first sign-in. */
-    suspend fun petProfile(): PetProfile?
+    /** The pet that belongs to this GitHub account, or null if it has never signed in here. */
+    suspend fun petProfile(username: String): PetProfile?
 
     suspend fun saveCredentials(username: String, token: String)
 
-    suspend fun savePetProfile(profile: PetProfile)
+    suspend fun savePetProfile(username: String, profile: PetProfile)
 
-    /** Signs out: forgets the token, the username and the pet. */
-    suspend fun clear()
+    /** The goals this account chose, or null if it never changed them. */
+    suspend fun goals(username: String): List<Goal>?
+
+    suspend fun saveGoals(username: String, goals: List<Goal>)
+
+    /** Forgets the token and the username. Pets and goals stay, so signing in again brings them back. */
+    suspend fun signOut()
 }

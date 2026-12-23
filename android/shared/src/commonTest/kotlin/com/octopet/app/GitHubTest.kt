@@ -4,23 +4,34 @@ import com.octopet.app.data.*
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
+import io.ktor.client.engine.mock.toByteArray
+import io.ktor.http.HttpStatusCode
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.time.Instant
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.minus
 
 class GitHubTest {
 
     @Test
     fun readsContributions() = runTest {
         val http = HttpClient(MockEngine { request ->
-            respond(if (request.url.encodedPath == "/graphql") CONTRIBUTIONS else EVENTS)
+            when (val path = request.url.encodedPath) {
+                "/graphql"                    -> respond(CONTRIBUTIONS)
+                "/users/octo/events"          -> respond(EVENTS)
+                "/repos/octo/pet/pulls/7"     -> respond("""{"title":"Add badges"}""")
+                "/repos/octo/pet/commits/abc" -> respond("""{"commit":{"message":"Fix the egg\n\nDetails"}}""")
+                "/repos/octo/pet/commits/gone" -> respond("", HttpStatusCode.NotFound)
+                else -> error("Unexpected request: $path")
+            }
         })
 
-        val result = fetchGitHubData("token", LocalDate(2026, 3, 3), http, today = LocalDate(2026, 3, 4))
+        val result = fetchGitHubData("token", http, today = LocalDate(2026, 3, 4)) { LocalDate(2026, 3, 3) }
 
         val data = assertIs<ApiResult.Success<GitHubData>>(result).data
         assertEquals("octo", data.displayName, "falls back to the login when the name is null")
@@ -31,17 +42,51 @@ class GitHubTest {
         assertEquals(3, data.todayCount)
         assertEquals(10, data.thisWeekCount)
         assertEquals(1, data.prsThisMonth)
+        assertEquals(4, data.reviewsThisMonth)
         assertEquals(5, data.petContributions, "only counts days since sign-up")
         assertEquals(
-            listOf(ActivityKind.COMMIT to "Pushed commits", ActivityKind.PR to "Add badges"),
+            listOf(ActivityKind.COMMIT to "Fix the egg", ActivityKind.PR to "Add badges", ActivityKind.COMMIT to "Pushed to main"),
             data.recentActivity.map { it.kind to it.message },
         )
     }
 
     @Test
+    fun streakLastsUntilTheDayEnds() {
+        val today = LocalDate(2026, 3, 4)
+        fun streak(vararg counts: Int) = currentStreak(
+            counts.reversed().withIndex().associate { (ago, n) -> today.minus(ago, DateTimeUnit.DAY) to n }, today,
+        )
+        assertEquals(3, streak(0, 1, 1, 1))
+        assertEquals(2, streak(0, 1, 1, 0), "nothing yet today")
+        assertEquals(0, streak(1, 1, 0, 0), "missed all of yesterday")
+        assertEquals(0, streak())
+    }
+
+    @Test
+    fun petKeepsContributionsOlderThanAYear() = runTest {
+        val asked = mutableListOf<String>()
+        val http = HttpClient(MockEngine { request ->
+            val body = request.body.toByteArray().decodeToString()
+            respond(when {
+                request.url.encodedPath != "/graphql" -> "[]"
+                "thisMonth" in body -> CONTRIBUTIONS
+                else -> {
+                    asked += Regex("y\\d{4}").findAll(body).map { it.value }
+                    fun year(day: String, n: Int) =
+                        """{"contributionCalendar":{"weeks":[{"contributionDays":[{"contributionCount":$n,"date":"$day"}]}]}}"""
+                    """{"data":{"viewer":{"y2024":${year("2024-01-05", 100)},"y2025":${year("2025-01-05", 40)}}}}"""
+                }
+            })
+        })
+        val result = fetchGitHubData("token", http, today = LocalDate(2026, 3, 4)) { LocalDate(2024, 2, 1) }
+        assertEquals(listOf("y2024", "y2025"), asked)
+        assertEquals(50, assertIs<ApiResult.Success<GitHubData>>(result).data.petContributions)
+    }
+
+    @Test
     fun reportsGraphQlErrors() = runTest {
         val http = HttpClient(MockEngine { respond("""{"errors":[{"message":"Bad query"}]}""") })
-        val result = fetchGitHubData("token", LocalDate(2026, 3, 3), http)
+        val result = fetchGitHubData("token", http) { LocalDate(2026, 3, 3) }
         assertEquals("Bad query", assertIs<ApiResult.Error>(result).message)
     }
 
@@ -76,11 +121,14 @@ private const val CONTRIBUTIONS = """
   "contributionCalendar":{"totalContributions":10,"weeks":[
     {"contributionDays":[{"contributionCount":5,"date":"2026-03-01"},{"contributionCount":0,"date":"2026-03-02"}]},
     {"contributionDays":[{"contributionCount":2,"date":"2026-03-03"},{"contributionCount":3,"date":"2026-03-04"}]}
-  ]}},"thisMonth":{"totalPullRequestContributions":1,"totalIssueContributions":0}}}}
+  ]}},"thisMonth":{"totalPullRequestContributions":1,"totalIssueContributions":0,"totalPullRequestReviewContributions":4}}}}
 """
 
 private const val EVENTS = """
-[{"type":"PushEvent","repo":{"name":"octo/pet"},"created_at":"2026-03-04T10:00:00Z","payload":{}},
+[{"type":"PushEvent","repo":{"name":"octo/pet"},"created_at":"2026-03-04T10:00:00Z","payload":{"ref":"refs/heads/main","head":"abc"}},
  {"type":"WatchEvent","repo":{"name":"octo/pet"},"created_at":"2026-03-04T10:00:00Z","payload":{}},
- {"type":"PullRequestEvent","repo":{"name":"octo/pet"},"created_at":"2026-03-04T09:00:00Z","payload":{"pull_request":{"title":"Add badges"}}}]
+ {"type":"PullRequestEvent","repo":{"name":"octo/pet"},"created_at":"2026-03-04T09:00:00Z","payload":{"action":"merged","pull_request":{"number":7,"url":"https://api.github.com/repos/octo/pet/pulls/7"}}},
+ {"type":"PullRequestEvent","repo":{"name":"octo/pet"},"created_at":"2026-03-04T08:30:00Z","payload":{"action":"assigned","pull_request":{"number":6,"url":"https://api.github.com/repos/octo/pet/pulls/6"}}},
+ {"type":"PullRequestEvent","repo":{"name":"octo/pet"},"created_at":"2026-03-04T08:00:00Z","payload":{"action":"opened","pull_request":{"number":7,"url":"https://api.github.com/repos/octo/pet/pulls/7"}}},
+ {"type":"PushEvent","repo":{"name":"octo/pet"},"created_at":"2026-03-04T07:00:00Z","payload":{"ref":"refs/heads/main","head":"gone"}}]
 """
