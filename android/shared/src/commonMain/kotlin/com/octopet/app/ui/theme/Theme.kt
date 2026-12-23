@@ -4,6 +4,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 
@@ -51,10 +52,17 @@ val OctopetColorScheme = lightColorScheme(
 
 @Composable
 fun OctopetTheme(content: @Composable () -> Unit) {
-    CompositionLocalProvider(LocalOctopetTokens provides OctopetTokens()) {
+    val spaceGrotesk = rememberSpaceGroteskFontFamily()
+    val jetBrainsMono = rememberJetBrainsMonoFontFamily()
+    val typography = remember(spaceGrotesk) { octopetTypography(spaceGrotesk) }
+    CompositionLocalProvider(
+        LocalOctopetTokens provides OctopetTokens(),
+        LocalSpaceGrotesk provides spaceGrotesk,
+        LocalJetBrainsMono provides jetBrainsMono,
+    ) {
         MaterialTheme(
             colorScheme = OctopetColorScheme,
-            typography = OctopetTypography,
+            typography = typography,
             content = content,
         )
     }

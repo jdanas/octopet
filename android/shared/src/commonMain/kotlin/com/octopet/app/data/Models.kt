@@ -6,7 +6,7 @@ import kotlinx.datetime.LocalDate
 
 enum class PetFamily { OCTO, ROBO, SLIME }
 
-// Per-user mystery-box state. Created once at first OAuth sign-in and cleared on sign-out.
+// Per-user mystery-box state. Created once at first OAuth sign-in and kept across sign-outs.
 data class PetProfile(
     val signupDate: LocalDate,
     val variantSeed: Long,
