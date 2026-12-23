@@ -48,6 +48,7 @@ private fun OctopetApp(vm: MainViewModel) {
             onRefresh = vm::refresh,
             onRefreshErrorShown = vm::dismissRefreshError,
             onGoalsChange = vm::setGoals,
+            onXpGainShown = vm::xpGainShown,
             onCelebrationShown = vm::celebrationShown,
         )
     }
@@ -110,6 +111,7 @@ internal fun MainContent(
     onRefresh: () -> Unit = {},
     onRefreshErrorShown: () -> Unit = {},
     onGoalsChange: (List<Goal>) -> Unit = {},
+    onXpGainShown: () -> Unit = {},
     onCelebrationShown: () -> Unit = {},
 ) {
     var activeTab by remember { mutableStateOf(Tab.HOME) }
@@ -139,8 +141,12 @@ internal fun MainContent(
                     grid = state.grid,
                     user = state.user ?: com.octopet.app.data.MockData.user,
                     activity = state.activity,
+                    xpCard = {
+                        XpCard(state.xp, state.xpGain, state.xpFailed, onXpGainShown, Modifier.padding(horizontal = 16.dp))
+                    },
                     celebration = state.celebration,
                     onCelebrationShown = onCelebrationShown,
+                    levelUp = state.xpGain?.newLevel,
                 )
                 Tab.GOALS   -> GoalsScreen(state.goals, state.appState.stats, onGoalsChange)
                 Tab.BADGES  -> BadgesScreen(state = state.badges, onRetry = onRetryBadges)

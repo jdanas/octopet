@@ -33,6 +33,9 @@ class MainViewModelTest {
         var goals: List<Goal>? = null
         override suspend fun goals(username: String) = goals
         override suspend fun saveGoals(username: String, goals: List<Goal>) { this.goals = goals }
+        val ledgers = mutableMapOf<String, XpLedger>()
+        override suspend fun xpLedger(username: String) = ledgers[username]
+        override suspend fun saveXpLedger(username: String, ledger: XpLedger) { ledgers[username] = ledger }
         var seen: Seen? = null
         override suspend fun seen(username: String) = seen
         override suspend fun saveSeen(username: String, seen: Seen) { this.seen = seen }
@@ -42,12 +45,16 @@ class MainViewModelTest {
     private var login = "octo"
     private var status = HttpStatusCode.OK
     private var loads = 0
+    // Titles of the commits GitHub has, or null when it can't say.
+    private var commits: List<String>? = null
     private var today = 0
     private val clock = TestTimeSource()
     private val store = FakeStore()
     private val http = HttpClient(MockEngine { request ->
         val body = request.body.toByteArray().decodeToString()
         when {
+            "commitContributionsByRepository" in body && commits != null -> respond(XP_REPOSITORIES)
+            "GitTimestamp" in body -> respond(xpCommits(commits.orEmpty()))
             "thisMonth" !in body -> respond("", HttpStatusCode.NotFound)
             status != HttpStatusCode.OK -> respond("", status).also { loads++ }
             else -> respond(contributions(login, ++loads, today))
@@ -163,6 +170,34 @@ class MainViewModelTest {
         assertEquals(listOf(Goal(GoalKind.STREAK, 7)), decodeGoals("STREAK=7,FROM_THE_FUTURE=3,MONTH_PRS=0"))
     }
 
+    @Test fun newCommitsEarnXpOnce() = onMain {
+        commits = List(4) { "feat: part $it" }
+        val vm = MainViewModel(store, http, clock)
+        val first = vm.until { it.xp?.recent?.size == 4 }
+        assertEquals(120, first.xp?.total)
+        assertEquals(2, first.xp?.level)
+        assertNull(first.xpGain, "the first scoring isn't news")
+
+        commits = commits!! + List(6) { "feat: more $it" }
+        vm.refresh()
+        assertEquals(XpGain(xp = 180, commits = 6, newLevel = 3), vm.until { it.xpGain != null }.xpGain)
+        vm.xpGainShown()
+
+        // Losing commits, for example with a deleted repository, takes nothing away.
+        commits = emptyList()
+        vm.refresh()
+        val after = vm.until { it.xp?.recent?.isEmpty() == true }
+        assertEquals(300, after.xp?.total)
+        assertNull(after.xpGain)
+    }
+
+    @Test fun failedScoringKeepsTheXp() = onMain {
+        store.ledgers["octo"] = XpLedger(mapOf("a" to 130), today())
+        val state = MainViewModel(store, http, clock).until { it.xpFailed }
+        assertEquals(130, state.xp?.total)
+        assertEquals(130, store.ledgers["octo"]?.total)
+    }
+
     @Test fun revokedAccessOffersSignInAndKeepsThePet() = onMain {
         val vm = MainViewModel(store, http, clock)
         vm.until(loaded(1))
@@ -179,3 +214,14 @@ private fun contributions(login: String, total: Int, today: Int) = """
   "contributionCalendar":{"totalContributions":$total,"weeks":[{"contributionDays":[{"date":"${today()}","contributionCount":$today}]}]}},
   "thisMonth":{"totalPullRequestContributions":0,"totalIssueContributions":0,"totalPullRequestReviewContributions":0}}}}
 """
+
+private const val XP_REPOSITORIES = """{"data":{"viewer":{"id":"U1","contributionsCollection":{
+  "commitContributionsByRepository":[{"repository":{"id":"R1","name":"pet"}}]}}}}"""
+
+/** Every commit is too small for a size bonus. */
+private fun xpCommits(titles: List<String>): String {
+    val nodes = titles.joinToString(",") {
+        """{"id":"$it","oid":"${it.hashCode()}","messageHeadline":"$it","committedDate":"2026-03-04T10:00:00Z","additions":1,"deletions":0,"parents":{"totalCount":1}}"""
+    }
+    return """{"data":{"node":{"defaultBranchRef":{"target":{"history":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[$nodes]}}}}}}"""
+}

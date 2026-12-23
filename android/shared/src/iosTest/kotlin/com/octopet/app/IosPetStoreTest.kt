@@ -1,6 +1,7 @@
 package com.octopet.app
 
 import com.octopet.app.data.PetProfile
+import com.octopet.app.data.XpLedger
 import com.russhwolf.settings.NSUserDefaultsSettings
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -30,6 +31,14 @@ class IosPetStoreTest {
         saveLikeTheFirstVersion()
         assertEquals(pet, store.petProfile("octo"))
         assertNull(store.petProfile("someone-else"))
+    }
+
+    @Test fun signingOutKeepsTheXp() = runTest {
+        val ledger = XpLedger(mapOf("0a1b2c3d4e5f" to 45), LocalDate(2026, 3, 4))
+        store.saveXpLedger("octo", ledger)
+        store.signOut()
+        assertEquals(ledger, store.xpLedger("octo"))
+        assertNull(store.xpLedger("someone-else"))
     }
 
     @Test fun signingOutKeepsThePetForItsOwner() = runTest {

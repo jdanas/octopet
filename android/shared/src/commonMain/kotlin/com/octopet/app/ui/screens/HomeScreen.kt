@@ -35,6 +35,10 @@ import com.octopet.app.ui.creature.PetReaction
 import com.octopet.app.ui.theme.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+private const val CHEER_MS = 5000L
 
 @Composable
 fun HomeScreen(
@@ -42,8 +46,10 @@ fun HomeScreen(
     grid: List<List<Int>>,
     user: User = MockData.user,
     activity: List<ActivityItem>,
+    xpCard: @Composable () -> Unit = {},
     celebration: Celebration? = null,
     onCelebrationShown: () -> Unit = {},
+    levelUp: Int? = null,
 ) {
     val stageIdx = PetStage.entries.indexOf(state.stage)
     val nextStage = PetStage.entries.getOrNull(stageIdx + 1)
@@ -75,23 +81,40 @@ fun HomeScreen(
     val haptics = LocalHapticFeedback.current
     // Outlives the effect below, which restarts when the celebration is marked as shown.
     val scope = rememberCoroutineScope()
+    // Scoring commits takes longer than loading, so a level-up can arrive while the pet is still eating or cheering.
+    val stage = remember { Mutex() }
+    suspend fun celebrate(line: String) {
+        pet.cheer()
+        haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+        reply = Reply(line, CHEER_MS)
+        delay(CHEER_MS)
+    }
     LaunchedEffect(celebration) {
         val news = celebration ?: return@LaunchedEffect
         delay(700) // Let the screen settle first.
         scope.launch {
-            scroll.animateScrollTo(0)
-            if (news.newContributions > 0) {
-                val seconds = pet.munch(news.newContributions)
-                reply = Reply(if (news.newContributions == 1) "Yum! A new contribution." else "Yum! ${news.newContributions} new contributions.", 3400)
-                if (news.goals.isNotEmpty()) delay((seconds * 1000).toLong())
-            }
-            if (news.goals.isNotEmpty()) {
-                pet.cheer()
-                haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-                reply = Reply(news.goals.cheerLine(), 5000)
+            stage.withLock {
+                scroll.animateScrollTo(0)
+                if (news.newContributions > 0) {
+                    val seconds = pet.munch(news.newContributions)
+                    reply = Reply(if (news.newContributions == 1) "Yum! A new contribution." else "Yum! ${news.newContributions} new contributions.", 3400)
+                    delay((seconds * 1000).toLong())
+                }
+                if (news.goals.isNotEmpty()) celebrate(news.goals.cheerLine())
             }
         }
         onCelebrationShown()
+    }
+
+    LaunchedEffect(levelUp) {
+        val level = levelUp ?: return@LaunchedEffect
+        delay(700)
+        scope.launch {
+            stage.withLock {
+                scroll.animateScrollTo(0)
+                celebrate("Level $level! Your commits made me stronger.")
+            }
+        }
     }
 
     val recentGrid = grid.takeLast(20)
@@ -208,6 +231,10 @@ fun HomeScreen(
             }
 
             Spacer(Modifier.height(16.dp))
+
+            xpCard()
+
+            Spacer(Modifier.height(12.dp))
 
             // Stat row
             Row(
