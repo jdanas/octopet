@@ -33,6 +33,8 @@ data class UiState(
     val activity: List<ActivityItem> = emptyList(),
     val goals: List<Goal>         = DEFAULT_GOALS,
     val badges: BadgesState       = BadgesState.Loading,
+    // Waits here until Home shows it.
+    val celebration: Celebration? = null,
     // OAuth device flow
     val oauthStep: OAuthStep      = OAuthStep.IDLE,
     val userCode: String          = "",
@@ -141,9 +143,25 @@ class MainViewModel(
     fun dismissRefreshError() = _state.update { it.copy(refreshError = null) }
 
     fun setGoals(goals: List<Goal>) {
-        val username = _state.value.user?.username ?: return
+        val before = _state.value
+        val username = before.user?.username ?: return
         _state.update { it.copy(goals = goals) }
-        viewModelScope.launch { store.saveGoals(username, goals) }
+        viewModelScope.launch {
+            store.saveGoals(username, goals)
+            // Lowering a target below the current progress isn't an achievement, so it counts as seen.
+            val seen = store.seen(username) ?: return@launch
+            val changed = (goals - before.goals.toSet()).map { it.kind }.toSet()
+            val reached = seenNow(goals, before.appState).reachedGoals intersect changed
+            store.saveSeen(username, seen.copy(reachedGoals = seen.reachedGoals - changed + reached))
+        }
+    }
+
+    /** Home is showing the celebration, so it shouldn't come back. */
+    fun celebrationShown() {
+        val shown = _state.value
+        val username = shown.user?.username ?: return
+        _state.update { it.copy(celebration = null) }
+        viewModelScope.launch { store.saveSeen(username, seenNow(shown.goals, shown.appState)) }
     }
 
     fun retryBadges() {
@@ -247,6 +265,17 @@ class MainViewModel(
                 pet = profile
                 val goals = store.goals(data.username) ?: DEFAULT_GOALS
                 lastLoad = clock.markNow()
+                val appState = AppState(
+                    family           = PetFamily.OCTO,
+                    stage            = stageForContribs(data.petContributions),
+                    mood             = moodForData(data),
+                    stats            = stats,
+                    onboarded        = true,
+                    petContributions = data.petContributions,
+                    variantSeed      = profile.variantSeed,
+                )
+                val celebration = celebrationSince(store.seen(data.username), goals, appState)
+                if (celebration == null) store.saveSeen(data.username, seenNow(goals, appState))
 
                 _state.value = _state.value.copy(
                     isLoading = false,
@@ -259,15 +288,8 @@ class MainViewModel(
                     grid      = data.grid,
                     activity  = data.recentActivity,
                     goals     = goals,
-                    appState  = AppState(
-                        family           = PetFamily.OCTO,
-                        stage            = stageForContribs(data.petContributions),
-                        mood             = moodForData(data),
-                        stats            = stats,
-                        onboarded        = true,
-                        petContributions = data.petContributions,
-                        variantSeed      = profile.variantSeed,
-                    ),
+                    appState  = appState,
+                    celebration = celebration,
                 )
                 // Checking badges takes minutes on long histories, so only do it when something changed.
                 if (badgesGrid != data.grid && badgesJob?.isActive != true) {

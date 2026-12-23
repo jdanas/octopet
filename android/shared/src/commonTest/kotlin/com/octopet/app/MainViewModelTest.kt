@@ -33,12 +33,16 @@ class MainViewModelTest {
         var goals: List<Goal>? = null
         override suspend fun goals(username: String) = goals
         override suspend fun saveGoals(username: String, goals: List<Goal>) { this.goals = goals }
+        var seen: Seen? = null
+        override suspend fun seen(username: String) = seen
+        override suspend fun saveSeen(username: String, seen: Seen) { this.seen = seen }
         override suspend fun signOut() { token = null }
     }
 
     private var login = "octo"
     private var status = HttpStatusCode.OK
     private var loads = 0
+    private var today = 0
     private val clock = TestTimeSource()
     private val store = FakeStore()
     private val http = HttpClient(MockEngine { request ->
@@ -46,7 +50,7 @@ class MainViewModelTest {
         when {
             "thisMonth" !in body -> respond("", HttpStatusCode.NotFound)
             status != HttpStatusCode.OK -> respond("", status).also { loads++ }
-            else -> respond(contributions(login, ++loads))
+            else -> respond(contributions(login, ++loads, today))
         }
     })
 
@@ -110,6 +114,48 @@ class MainViewModelTest {
         assertEquals(5, again.single { it.kind == GoalKind.STREAK }.target)
     }
 
+    @Test fun newWorkIsCelebratedOnceEvenIfItCameWhileTheAppWasClosed() = onMain {
+        store.goals = listOf(Goal(GoalKind.WEEK_CONTRIBUTIONS, 5))
+        today = 3
+        MainViewModel(store, http, clock).run {
+            assertNull(until(loaded(1)).celebration, "work from before the first look isn't new")
+        }
+
+        today = 6
+        // Closed before Home could show it, so it is still waiting the next time.
+        MainViewModel(store, http, clock).until(loaded(2))
+        val vm = MainViewModel(store, http, clock)
+        assertEquals(Celebration(3, store.goals!!), vm.until(loaded(3)).celebration)
+        vm.celebrationShown()
+        vm.until { it.celebration == null }
+        vm.refresh()
+        assertNull(vm.until(loaded(4)).celebration)
+    }
+
+    @Test fun loweringATargetIsNotAnAchievement() = onMain {
+        store.goals = listOf(Goal(GoalKind.WEEK_CONTRIBUTIONS, 50))
+        today = 3
+        val vm = MainViewModel(store, http, clock)
+        vm.until(loaded(1))
+        vm.setGoals(listOf(Goal(GoalKind.WEEK_CONTRIBUTIONS, 2)))
+        vm.refresh()
+        assertNull(vm.until(loaded(2)).celebration)
+
+        // Raising it again makes it something to reach.
+        vm.setGoals(listOf(Goal(GoalKind.WEEK_CONTRIBUTIONS, 4)))
+        today = 4
+        vm.refresh()
+        assertEquals(listOf(GoalKind.WEEK_CONTRIBUTIONS), vm.until(loaded(3)).celebration?.goals?.map { it.kind })
+    }
+
+    @Test fun seenIsReadBack() {
+        for (seen in listOf(Seen(12, setOf(GoalKind.STREAK, GoalKind.MONTH_PRS)), Seen(0, emptySet()))) {
+            assertEquals(seen, decodeSeen(seen.encode()))
+        }
+        assertNull(decodeSeen(""))
+        assertEquals(Seen(3, emptySet()), decodeSeen("3;FROM_THE_FUTURE"))
+    }
+
     @Test fun savedGoalsSurviveUnknownKinds() {
         val goals = DEFAULT_GOALS.with(Goal(GoalKind.MONTH_REVIEWS, 12))
         assertEquals(goals, decodeGoals(goals.encode()))
@@ -127,9 +173,9 @@ class MainViewModelTest {
     }
 }
 
-private fun contributions(login: String, total: Int) = """
+private fun contributions(login: String, total: Int, today: Int) = """
 {"data":{"viewer":{"name":null,"login":"$login","createdAt":"2023-03-09T10:00:00Z","contributionsCollection":{
   "totalCommitContributions":0,"totalPullRequestContributions":0,"totalIssueContributions":0,
-  "contributionCalendar":{"totalContributions":$total,"weeks":[]}},
+  "contributionCalendar":{"totalContributions":$total,"weeks":[{"contributionDays":[{"date":"${today()}","contributionCount":$today}]}]}},
   "thisMonth":{"totalPullRequestContributions":0,"totalIssueContributions":0,"totalPullRequestReviewContributions":0}}}}
 """
