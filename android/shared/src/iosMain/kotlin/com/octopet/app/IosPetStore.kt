@@ -6,7 +6,9 @@ import com.octopet.app.data.Goal
 import com.octopet.app.data.PetProfile
 import com.octopet.app.data.PetStore
 import com.octopet.app.data.Seen
+import com.octopet.app.data.XpLedger
 import com.octopet.app.data.decodeGoals
+import com.octopet.app.data.decodeLedger
 import com.octopet.app.data.decodeSeen
 import com.octopet.app.data.encode
 import com.russhwolf.settings.ExperimentalSettingsImplementation
@@ -21,6 +23,7 @@ private const val KEY_SIGNED_IN    = "signed_in"
 private const val KEY_USERNAME     = "github_username"
 // Followed by "/<username>".
 private const val KEY_GOALS        = "goals"
+private const val KEY_XP           = "xp"
 private const val KEY_SEEN         = "seen"
 // Followed by "/<username>". Without it, they hold the single pet saved by earlier versions.
 private const val KEY_SIGNUP_DATE  = "pet_signup_date"
@@ -58,6 +61,12 @@ class IosPetStore(
 
     override suspend fun saveGoals(username: String, goals: List<Goal>) =
         prefs.putString("$KEY_GOALS/$username", goals.encode())
+
+    override suspend fun xpLedger(username: String): XpLedger? =
+        prefs.getStringOrNull("$KEY_XP/$username")?.let(::decodeLedger)
+
+    override suspend fun saveXpLedger(username: String, ledger: XpLedger) =
+        prefs.putString("$KEY_XP/$username", ledger.encode())
 
     override suspend fun seen(username: String): Seen? =
         prefs.getStringOrNull("$KEY_SEEN/$username")?.let(::decodeSeen)

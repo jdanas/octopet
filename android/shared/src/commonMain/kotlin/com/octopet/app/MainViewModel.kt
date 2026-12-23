@@ -33,6 +33,11 @@ data class UiState(
     val activity: List<ActivityItem> = emptyList(),
     val goals: List<Goal>         = DEFAULT_GOALS,
     val badges: BadgesState       = BadgesState.Loading,
+    // Null until the commits have been scored once.
+    val xp: XpProgress?           = null,
+    // New XP that Home hasn't shown yet.
+    val xpGain: XpGain?           = null,
+    val xpFailed: Boolean         = false,
     // Waits here until Home shows it.
     val celebration: Celebration? = null,
     // OAuth device flow
@@ -55,10 +60,13 @@ class MainViewModel(
 
     private var loadJob: Job? = null
     private var badgesJob: Job? = null
+    private var xpJob: Job? = null
     private var pet: PetProfile? = null
     private var lastLoad: TimeMark? = null
     // The contributions the badges on screen were worked out from.
     private var badgesGrid: List<List<Int>>? = null
+    // The same for XP.
+    private var xpGrid: List<List<Int>>? = null
 
     init {
         // Auto-login if token already saved
@@ -127,6 +135,7 @@ class MainViewModel(
     /** The user pulled down to refresh. */
     fun refresh() {
         badgesGrid = null
+        xpGrid = null
         _state.update { it.copy(isRefreshing = true, refreshError = null) }
         // A load that is already running clears isRefreshing when it ends.
         if (loadJob?.isActive == true) return
@@ -141,6 +150,8 @@ class MainViewModel(
     }
 
     fun dismissRefreshError() = _state.update { it.copy(refreshError = null) }
+
+    fun xpGainShown() = _state.update { it.copy(xpGain = null) }
 
     fun setGoals(goals: List<Goal>) {
         val before = _state.value
@@ -175,9 +186,11 @@ class MainViewModel(
     fun signOut() {
         loadJob?.cancel()
         badgesJob?.cancel()
+        xpJob?.cancel()
         pet = null
         lastLoad = null
         badgesGrid = null
+        xpGrid = null
         viewModelScope.launch {
             store.signOut()
             _state.value = UiState()
@@ -215,6 +228,33 @@ class MainViewModel(
                     )
                 }
                 _state.update { it.copy(badges = badges) }
+            }
+        }
+    }
+
+    private fun loadXp(username: String, token: String, profile: PetProfile) {
+        xpJob = viewModelScope.launch {
+            val before = store.xpLedger(username)
+            _state.update { it.copy(xp = it.xp ?: before?.let { ledger -> XpProgress(ledger.total) }, xpFailed = false) }
+            when (val result = syncXp(token, profile.signupDate, before, http)) {
+                is ApiResult.Error   -> {
+                    xpGrid = null
+                    _state.update { it.copy(xpFailed = true) }
+                }
+                is ApiResult.Success -> {
+                    val ledger = result.data.ledger
+                    store.saveXpLedger(username, ledger)
+                    val now = XpProgress(ledger.total, result.data.recent)
+                    // The first time, everything is new, and that isn't news.
+                    val gain = before?.takeIf { ledger.total > it.total }?.let {
+                        XpGain(
+                            xp       = ledger.total - it.total,
+                            commits  = ledger.earned.size - it.earned.size,
+                            newLevel = now.level.takeIf { level -> level > levelForXp(it.total) },
+                        )
+                    }
+                    _state.update { it.copy(xp = now, xpGain = gain ?: it.xpGain) }
+                }
             }
         }
     }
@@ -295,6 +335,10 @@ class MainViewModel(
                 if (badgesGrid != data.grid && badgesJob?.isActive != true) {
                     badgesGrid = data.grid
                     loadBadges(data.username, token, profile)
+                }
+                if (xpGrid != data.grid && xpJob?.isActive != true) {
+                    xpGrid = data.grid
+                    loadXp(data.username, token, profile)
                 }
             }
         }

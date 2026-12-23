@@ -17,11 +17,16 @@ interface PetStore {
 
     suspend fun saveGoals(username: String, goals: List<Goal>)
 
+    /** The XP this account's commits have earned, or null if they have never been scored here. */
+    suspend fun xpLedger(username: String): XpLedger?
+
+    suspend fun saveXpLedger(username: String, ledger: XpLedger)
+
     /** What this account's pet has already celebrated, or null if nothing was saved yet. */
     suspend fun seen(username: String): Seen?
 
     suspend fun saveSeen(username: String, seen: Seen)
 
-    /** Forgets the token and the username. Pets and goals stay, so signing in again brings them back. */
+    /** Forgets the token and the username. Pets, goals and XP stay, so signing in again brings them back. */
     suspend fun signOut()
 }

@@ -7,11 +7,16 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.v2.runComposeUiTest
 import com.octopet.app.data.BadgesState
 import com.octopet.app.data.Badge
 import com.octopet.app.data.BadgeIcon
+import com.octopet.app.data.CommitKind
+import com.octopet.app.data.CommitScore
 import com.octopet.app.data.MockData
+import com.octopet.app.data.ScoredCommit
+import com.octopet.app.data.XpProgress
 import com.octopet.app.ui.theme.OctopetTheme
 import kotlin.test.Test
 
@@ -50,5 +55,20 @@ class MainContentTest {
         onNodeWithContentDescription("Your egg").performClick()
         mainClock.advanceTimeBy(500)
         onNodeWithText("Something moved in there!", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun aCommitExplainsItsXp() = runComposeUiTest {
+        mainClock.autoAdvance = false
+        val score = CommitScore(CommitKind.FIX, lines = 40)
+        val xp = XpProgress(140, listOf(ScoredCommit("abc", "fix: egg", "pet", score, score.xp, "2h")))
+        setContent {
+            OctopetTheme { MainContent(UiState(onboarded = true, user = MockData.user, xp = xp), onRetryBadges = {}, onSignOut = {}) }
+        }
+
+        onNodeWithText("Level 2").performScrollTo().assertIsDisplayed()
+        onNodeWithText("fix: egg").performScrollTo().performClick()
+        mainClock.advanceTimeBy(1000)
+        onNodeWithText("10 for the commit + 15 for a fix + 15 for its size (40 lines)").assertExists()
     }
 }
