@@ -65,6 +65,17 @@ class PetAnimatorTest {
     }
 
     @Test
+    fun aSleeperWakesUpToCelebrate() {
+        val pet = pet(mood = PetMood.SLEEPING)
+        pet.munch(3)
+        assertFalse(pet.asleep)
+        assertEquals(PetReaction.MUNCH, pet.reaction)
+        pet.run(PetReaction.MUNCH.seconds + 0.1f)
+        assertNull(pet.reaction)
+        assertTrue(pet.particles.isEmpty(), "every bite was eaten")
+    }
+
+    @Test
     fun anEggOnlyRocksAndHops() {
         val pet = pet(PetStage.EGG)
         assertNull(pet.pet(100f, 100f))
@@ -81,6 +92,8 @@ class PetAnimatorTest {
             val pet = pet(stage, mood)
             repeat(60) {
                 if (random.nextInt(5) == 0) { pet.pet(random.nextFloat() * 200f, 90f); pet.run(0.4f); pet.release() }
+                else if (random.nextInt(5) == 0) pet.cheer()
+                else if (random.nextInt(5) == 0) pet.munch(random.nextInt(12))
                 else pet.tap(random.nextFloat() * 200f, 100f)
                 pet.run(random.nextFloat()) {
                     assertTrue(abs(pet.squash.value) < 0.45f, "$stage $mood squash ${pet.squash.value}")

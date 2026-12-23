@@ -7,6 +7,7 @@ import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
@@ -75,9 +76,10 @@ fun variantFor(seed: Long): OctoVariant {
 
 /**
  * The pet. With [interactive], it reacts to taps and to being petted, and tells [onReaction] what it does.
+ * Pass [pet] to make it celebrate.
  */
 @Composable
-fun OctoPet(
+internal fun OctoPet(
     stage: PetStage,
     mood: PetMood,
     size: Dp = 180.dp,
@@ -85,9 +87,9 @@ fun OctoPet(
     variantSeed: Long = 0L,
     interactive: Boolean = false,
     onReaction: (PetReaction) -> Unit = {},
+    pet: PetAnimator = remember { PetAnimator(stage, mood) },
 ) {
     val variant = remember(variantSeed) { variantFor(variantSeed) }
-    val pet = remember { PetAnimator(stage, mood) }
     SideEffect {
         pet.stage = stage
         pet.mood = mood
@@ -435,6 +437,9 @@ private fun DrawScope.drawMouth(mouth: Mouth, cx: Float, cy: Float, u: Float) {
 
 // ── Particles ────────────────────────────────────────────────
 
+private val BITES = listOf(Heat3, Heat2, Heat4)
+private val CONFETTI = listOf(Coral, Butter, Moss, Lavender)
+
 private fun DrawScope.drawParticle(p: Particle) {
     // Pops in, then fades out over the last 40%.
     val r = p.size * (p.life / 0.12f).coerceAtMost(1f)
@@ -451,6 +456,15 @@ private fun DrawScope.drawParticle(p: Particle) {
                 close()
             }
             drawPath(heart, Color(0xFFE8607A).copy(alpha = alpha))
+        }
+        ParticleKind.BITE -> withTransform({ rotate(p.age * 260f, pivot = Offset(p.x, p.y)) }) {
+            // A square from the contribution calendar.
+            drawRoundRect(BITES[p.tint % BITES.size], Offset(p.x - r, p.y - r), Size(r * 2f, r * 2f), CornerRadius(r * 0.45f))
+        }
+        ParticleKind.CONFETTI -> withTransform({ rotate(p.age * 300f + p.tint * 40f, pivot = Offset(p.x, p.y)) }) {
+            // Narrows and widens, as paper does when it flutters.
+            val w = r * (0.25f + 0.75f * abs(cos(p.age * 7f + p.tint)))
+            drawRect(CONFETTI[p.tint % CONFETTI.size].copy(alpha = alpha), Offset(p.x - w / 2f, p.y - r * 0.8f), Size(w, r * 1.6f))
         }
         ParticleKind.STAR -> drawStar(p.x, p.y, r, p.age * 4f, alpha)
         ParticleKind.ZZZ -> {

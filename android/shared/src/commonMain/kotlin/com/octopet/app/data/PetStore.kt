@@ -17,6 +17,11 @@ interface PetStore {
 
     suspend fun saveGoals(username: String, goals: List<Goal>)
 
+    /** What this account's pet has already celebrated, or null if nothing was saved yet. */
+    suspend fun seen(username: String): Seen?
+
+    suspend fun saveSeen(username: String, seen: Seen)
+
     /** Forgets the token and the username. Pets and goals stay, so signing in again brings them back. */
     suspend fun signOut()
 }
