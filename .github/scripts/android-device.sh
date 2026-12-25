@@ -4,6 +4,11 @@ set -euo pipefail
 out="android/build/android-device"
 mkdir -p "$out"
 
+# Suppress system ANR dialogs (e.g. Pixel Launcher on cold CI boots) so they do not cover screenshots.
+adb shell settings put global hide_error_dialogs 1 || true
+adb shell settings put secure anr_show_background 0 || true
+adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS || true
+
 adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 
 launch_rc=0
