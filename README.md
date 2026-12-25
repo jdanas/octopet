@@ -34,10 +34,21 @@ Push code, open pull requests, and keep your streak going to hatch your mystery 
 
 ### Android
 
+Build the debug app and run the JVM unit tests:
+
 ```sh
 cd android
 ./gradlew :app:assembleDebug :shared:testAndroidHostTest
 ```
+
+Run the Android device tests (requires a running emulator or connected phone):
+
+```sh
+cd android
+./gradlew :shared:connectedAndroidDeviceTest
+```
+
+In GitHub Actions, the `android-device` job runs these tests on an Android emulator and uploads the launch and screen screenshots, test reports, and crash log under the `android-device` workflow artifact, plus an installable debug APK under `android-debug-apk` (kept for 14 days).
 
 ### iOS
 

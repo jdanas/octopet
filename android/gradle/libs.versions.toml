@@ -10,6 +10,8 @@ kotlinxDatetime = "0.9.0"
 kotlinxSerialization = "1.13.0"
 ktor = "3.6.3"
 multiplatformSettings = "1.3.0"
+androidxTestRunner = "1.7.0"
+androidxComposeUiTestManifest = "1.13.0"
 targetSdk = "35"
 minSdk = "26"
 
@@ -31,6 +33,8 @@ ktor-client-darwin = { module = "io.ktor:ktor-client-darwin", version.ref = "kto
 ktor-client-mock = { module = "io.ktor:ktor-client-mock", version.ref = "ktor" }
 multiplatform-settings = { module = "com.russhwolf:multiplatform-settings", version.ref = "multiplatformSettings" }
 androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activityCompose" }
+androidx-test-runner = { module = "androidx.test:runner", version.ref = "androidxTestRunner" }
+androidx-compose-ui-test-manifest = { module = "androidx.compose.ui:ui-test-manifest", version.ref = "androidxComposeUiTestManifest" }
 datastore-preferences = { module = "androidx.datastore:datastore-preferences", version.ref = "datastore" }
 
 [plugins]

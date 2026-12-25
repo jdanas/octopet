@@ -2,12 +2,14 @@
 
 package com.octopet.app
 
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.v2.runComposeUiTest
 import com.octopet.app.data.BadgesState
 import com.octopet.app.data.Badge
@@ -66,8 +68,22 @@ class MainContentTest {
             OctopetTheme { MainContent(UiState(onboarded = true, user = MockData.user, xp = xp), onRetryBadges = {}, onSignOut = {}) }
         }
 
-        onNodeWithText("Level 2").performScrollTo().assertIsDisplayed()
-        onNodeWithText("fix: egg").performScrollTo().performClick()
+        // performScrollTo() rejects autoAdvance = false on Android, so drag smoothly without flinging.
+        mainClock.advanceTimeBy(500)
+        onRoot().performTouchInput {
+            val startY = bottom * 0.72f
+            val endY = bottom * 0.35f
+            down(Offset(centerX, startY))
+            for (i in 1..10) {
+                moveTo(Offset(centerX, startY + (endY - startY) * i / 10f))
+                advanceEventTime(20)
+            }
+            advanceEventTime(200)
+            up()
+        }
+        mainClock.advanceTimeBy(500)
+        onNodeWithText("Level 2").assertIsDisplayed()
+        onNodeWithText("fix: egg").assertIsDisplayed().performClick()
         mainClock.advanceTimeBy(1000)
         onNodeWithText("10 for the commit + 15 for a fix + 15 for its size (40 lines)").assertExists()
     }

@@ -19,6 +19,9 @@ kotlin {
             jvmTarget.set(JvmTarget.JVM_17)
         }
         withHostTest {}
+        withDeviceTest {
+            instrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        }
     }
 
     // iosArm64 is a real iPhone; iosSimulatorArm64 is the simulator on Apple silicon Macs.
@@ -55,8 +58,21 @@ kotlin {
             implementation(libs.ktor.client.darwin)
             implementation(libs.multiplatform.settings)
         }
-        iosTest.dependencies {
-            implementation(libs.compose.ui.test)
+        iosTest {
+            kotlin.srcDir("src/uiTest/kotlin")
+            dependencies {
+                implementation(libs.compose.ui.test)
+            }
+        }
+        getByName("androidDeviceTest") {
+            kotlin.srcDir("src/uiTest/kotlin")
+            dependencies {
+                implementation(kotlin("test"))
+                implementation(libs.kotlinx.coroutines.test)
+                implementation(libs.compose.ui.test)
+                implementation(libs.androidx.test.runner)
+                implementation(libs.androidx.compose.ui.test.manifest)
+            }
         }
     }
 }
