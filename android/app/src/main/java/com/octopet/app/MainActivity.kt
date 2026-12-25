@@ -8,7 +8,6 @@ import androidx.activity.enableEdgeToEdge
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        error("deliberate launch crash test")
         enableEdgeToEdge()
         val store = DataStorePetStore(applicationContext)
         setContent { OctopetApp(store) }
