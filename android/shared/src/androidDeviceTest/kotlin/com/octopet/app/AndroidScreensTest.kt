@@ -3,6 +3,7 @@
 package com.octopet.app
 
 import android.os.ParcelFileDescriptor
+import android.view.Choreographer
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithText
@@ -23,6 +24,8 @@ import com.octopet.app.data.ScoredCommit
 import com.octopet.app.data.XpProgress
 import com.octopet.app.data.computeBadges
 import com.octopet.app.ui.theme.OctopetTheme
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 
 class AndroidScreensTest {
@@ -70,9 +73,24 @@ class AndroidScreensTest {
             OctopetTheme { MainContent(state, onRetryBadges = {}, onSignOut = {}) }
         }
 
+        fun awaitNextFrame() {
+            val drawn = CountDownLatch(1)
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                Choreographer.getInstance().postFrameCallback {
+                    Choreographer.getInstance().postFrameCallback {
+                        drawn.countDown()
+                    }
+                }
+            }
+            drawn.await(5, TimeUnit.SECONDS)
+        }
+
         fun capture(name: String) {
             mainClock.advanceTimeBy(500)
             InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            awaitNextFrame()
+            // Give SurfaceFlinger time to present the frame on software-rendered CI emulators.
+            Thread.sleep(800)
             val pfd = InstrumentationRegistry.getInstrumentation()
                 .uiAutomation
                 .executeShellCommand("screencap -p /sdcard/Download/$name.png")
