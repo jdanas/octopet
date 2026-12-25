@@ -20,7 +20,7 @@ import com.octopet.app.data.encode
 import kotlinx.coroutines.flow.first
 import kotlinx.datetime.LocalDate
 
-private val Context.dataStore: DataStore<Preferences> by preferencesDataStore("octopet_prefs")
+internal val Context.dataStore: DataStore<Preferences> by preferencesDataStore("octopet_prefs")
 
 private val KEY_USERNAME     = stringPreferencesKey("github_username")
 private val KEY_TOKEN        = stringPreferencesKey("github_token")
