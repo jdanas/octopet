@@ -31,7 +31,7 @@ class AndroidScreensTest {
     fun captureMainScreens() = runComposeUiTest {
         // The pet animates forever, so advance the test clock by a fixed step before each shot.
         mainClock.autoAdvance = false
-        val score = CommitScore(CommitKind.FEAT, lines = 85)
+        val score = CommitScore(CommitKind.FEATURE, lines = 85)
         val badges = computeBadges(
             BadgeHistory(
                 dailyContributions = mapOf("2026-03-01" to 50, "2026-03-02" to 60),
