@@ -20,7 +20,6 @@ import androidx.compose.ui.unit.sp
 import com.octopet.app.data.Badge
 import com.octopet.app.data.BadgeIcon
 import com.octopet.app.data.BadgesState
-import com.octopet.app.ui.components.OctoProgressBar
 import com.octopet.app.ui.components.SectionLabel
 import com.octopet.app.ui.theme.*
 
@@ -141,7 +140,6 @@ private fun BadgeCard(badge: Badge, earned: Boolean) {
             .clip(RoundedCornerShape(18.dp))
             .background(if (earned) Color.White else PaperDeep)
             .border(1.dp, PaperLine, RoundedCornerShape(18.dp))
-            .then(if (!earned) Modifier else Modifier)
             .padding(14.dp),
     ) {
         Column {
