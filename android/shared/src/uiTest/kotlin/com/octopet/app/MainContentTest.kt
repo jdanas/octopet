@@ -40,7 +40,7 @@ class MainContentTest {
             onNodeWithText(expected).assertIsDisplayed()
         }
 
-        onNodeWithText("Hey, WrongName").assertIsDisplayed()
+        onNodeWithText("Hey, Riley").assertIsDisplayed()
         open("Goals", "Your targets")
         open("Badges", "Century Club")
         open("Profile", "@octocoder")
