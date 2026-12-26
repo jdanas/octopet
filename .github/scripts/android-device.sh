@@ -325,7 +325,7 @@ adb logcat -c || true
 test_rc=0
 (cd android && ./gradlew :shared:connectedAndroidDeviceTest) || test_rc=$?
 
-for name in home goals badges profile; do
+for name in home goals badges profile sign-out-dialog; do
   adb pull "/sdcard/Download/${name}.png" "$out/${name}.png" || true
 done
 adb logcat -d -s OctopetPerf > "$out/token-perf.log" || true
