@@ -2,18 +2,25 @@
 
 package com.octopet.app
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.v2.runComposeUiTest
+import androidx.compose.ui.unit.dp
 import com.octopet.app.data.BadgesState
 import com.octopet.app.data.Badge
 import com.octopet.app.data.BadgeIcon
@@ -22,9 +29,11 @@ import com.octopet.app.data.CommitScore
 import com.octopet.app.data.MockData
 import com.octopet.app.data.ScoredCommit
 import com.octopet.app.data.XpProgress
+import com.octopet.app.ui.screens.OnboardingScreen
 import com.octopet.app.ui.theme.OctopetTheme
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class MainContentTest {
 
@@ -135,5 +144,41 @@ class MainContentTest {
         onNodeWithText("Sign out").performClick()
         mainClock.advanceTimeBy(500)
         assertEquals(1, signOuts)
+    }
+
+    @Test
+    fun onboardingCopyCodeButtonIsFullyDisplayedAt360x640() = runComposeUiTest {
+        mainClock.autoAdvance = false
+        val state = UiState(
+            onboarded = false,
+            oauthStep = OAuthStep.AWAITING_AUTH,
+            userCode = "ABCD-1234",
+            verificationUri = "https://github.com/login/device",
+        )
+        setContent {
+            OctopetTheme {
+                Box(Modifier.testTag("viewport").size(width = 360.dp, height = 640.dp)) {
+                    OnboardingScreen(uiState = state, onStartOAuth = {})
+                }
+            }
+        }
+
+        mainClock.advanceTimeBy(500)
+        onNodeWithText("Skip intro").performClick()
+        mainClock.advanceTimeBy(500)
+
+        val viewport = onNodeWithTag("viewport").getUnclippedBoundsInRoot()
+        val button = onNodeWithText("Copy code and open GitHub ↗")
+        button.assertIsDisplayed()
+        val buttonBounds = button.getUnclippedBoundsInRoot()
+        val buttonHeight = buttonBounds.bottom - buttonBounds.top
+        assertTrue(
+            buttonBounds.top >= viewport.top && buttonBounds.bottom <= viewport.bottom,
+            "Expected button $buttonBounds to fit inside viewport $viewport",
+        )
+        assertTrue(
+            buttonHeight >= 48.dp,
+            "Expected full button height (>= 48.dp), got $buttonHeight ($buttonBounds in $viewport)",
+        )
     }
 }
