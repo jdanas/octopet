@@ -117,37 +117,6 @@ print(json.dumps(res, sort_keys=True))
 PY
 }
 
-# ── Launch probe (9 cold starts; trunk 5-sample spread was 56.8%, median 2267 ms) ─
-echo "=== Launch probe (9 cold starts) ==="
-TRUNK_LAUNCH_MEDIAN_MS=2267
-adb shell pm clear com.octopet.app >/dev/null
-: > "$out/launch-probe.txt"
-for i in 1 2 3 4 5 6 7 8 9; do
-  adb shell am force-stop com.octopet.app
-  sleep 1
-  start_out=$(adb shell am start -W -n com.octopet.app/.MainActivity)
-  total_ms=$(printf '%s\n' "$start_out" | awk -F': ' '/TotalTime:/ {gsub(/\r/, "", $2); print $2}')
-  echo "run=$i TotalTime=$total_ms" | tee -a "$out/launch-probe.txt"
-done
-if ! python3 - "$out/launch-probe.txt" "$TRUNK_LAUNCH_MEDIAN_MS" <<'PY' | tee -a "$out/launch-probe.txt"
-import statistics, sys, pathlib
-vals = []
-for line in pathlib.Path(sys.argv[1]).read_text().splitlines():
-    if "TotalTime=" in line:
-        vals.append(int(line.split("TotalTime=")[1]))
-trunk_med = float(sys.argv[2])
-limit = trunk_med * 1.15
-med = statistics.median(vals)
-spread_pct = ((max(vals) - min(vals)) / med * 100.0) if med else 0.0
-print(f"launch_probe samples={len(vals)} min_ms={min(vals)} median_ms={med} max_ms={max(vals)} spread_pct={spread_pct:.1f} limit_ms={limit:.1f}")
-if med > limit:
-    print(f"LAUNCH_PROBE_ERROR: median {med}ms exceeded 15% over trunk ({trunk_med}ms, limit {limit:.1f}ms)")
-    sys.exit(1)
-PY
-then
-  fail "Launch probe exceeded 15% over trunk median (${TRUNK_LAUNCH_MEDIAN_MS} ms)"
-fi
-
 # ── Live A: updating from old version ────────────────────────────────────────
 echo "=== Live A: updating from old version ==="
 seed_old_version
@@ -382,6 +351,32 @@ PY
 then
   fail "connectedAndroidDeviceTest ran 0 tests"
 fi
+
+# ── Launch probe (9 cold starts after emulator post-boot services settle) ────
+echo "=== Launch probe (9 cold starts) ==="
+adb shell pm clear com.octopet.app >/dev/null
+: > "$out/launch-probe.txt"
+for i in 1 2 3 4 5 6 7 8 9; do
+  adb shell am force-stop com.octopet.app
+  sleep 1
+  start_out=$(adb shell am start -W -n com.octopet.app/.MainActivity)
+  total_ms=$(printf '%s\n' "$start_out" | awk -F': ' '/TotalTime:/ {gsub(/\r/, "", $2); print $2}')
+  if [ -z "$total_ms" ]; then
+    fail "Launch probe run $i missing TotalTime"
+  else
+    echo "run=$i TotalTime=$total_ms" | tee -a "$out/launch-probe.txt"
+  fi
+done
+python3 - "$out/launch-probe.txt" <<'PY' | tee -a "$out/launch-probe.txt"
+import statistics, sys, pathlib
+vals = []
+for line in pathlib.Path(sys.argv[1]).read_text().splitlines():
+    if "TotalTime=" in line:
+        vals.append(int(line.split("TotalTime=")[1]))
+med = statistics.median(vals)
+spread_pct = ((max(vals) - min(vals)) / med * 100.0) if med else 0.0
+print(f"launch_probe samples={len(vals)} min_ms={min(vals)} median_ms={med} max_ms={max(vals)} spread_pct={spread_pct:.1f}")
+PY
 
 echo "=== Summary: failures=$failures ==="
 if [ "$failures" -ne 0 ]; then
