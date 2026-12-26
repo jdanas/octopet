@@ -83,24 +83,26 @@ class DataStorePetStore internal constructor(
             prefs.assignOldPet(prefs[KEY_USERNAME]?.ifEmpty { null } ?: username)
         }.readPet("/$username")
 
-    override suspend fun saveCredentials(username: String, token: String) = tokenLock.withLock {
-        val alreadySaved = persistedToken == token &&
-            !context.secretsDataStore.data.first()[KEY_ENCRYPTED_TOKEN].isNullOrEmpty()
-        if (!alreadySaved) {
-            val encrypted = vault.encrypt(token)
-            if (encrypted != null) {
-                context.secretsDataStore.edit { it[KEY_ENCRYPTED_TOKEN] = encrypted }
-                persistedToken = token
-                inMemoryToken = null
-            } else {
-                context.secretsDataStore.edit { it.remove(KEY_ENCRYPTED_TOKEN) }
-                persistedToken = null
-                inMemoryToken = token
+    override suspend fun saveCredentials(username: String, token: String) {
+        tokenLock.withLock {
+            val alreadySaved = persistedToken == token &&
+                !context.secretsDataStore.data.first()[KEY_ENCRYPTED_TOKEN].isNullOrEmpty()
+            if (!alreadySaved) {
+                val encrypted = vault.encrypt(token)
+                if (encrypted != null) {
+                    context.secretsDataStore.edit { it[KEY_ENCRYPTED_TOKEN] = encrypted }
+                    persistedToken = token
+                    inMemoryToken = null
+                } else {
+                    context.secretsDataStore.edit { it.remove(KEY_ENCRYPTED_TOKEN) }
+                    persistedToken = null
+                    inMemoryToken = token
+                }
             }
-        }
-        context.dataStore.edit { prefs ->
-            prefs[KEY_USERNAME] = username
-            prefs.remove(KEY_LEGACY_TOKEN)
+            context.dataStore.edit { prefs ->
+                prefs[KEY_USERNAME] = username
+                prefs.remove(KEY_LEGACY_TOKEN)
+            }
         }
     }
 
@@ -129,14 +131,16 @@ class DataStorePetStore internal constructor(
         context.dataStore.edit { it[seenKey(username)] = seen.encode() }
     }
 
-    override suspend fun signOut() = tokenLock.withLock {
-        inMemoryToken = null
-        persistedToken = null
-        context.secretsDataStore.edit { it.clear() }
-        context.dataStore.edit { prefs ->
-            prefs[KEY_USERNAME]?.ifEmpty { null }?.let { prefs.assignOldPet(it) }
-            prefs.remove(KEY_USERNAME)
-            prefs.remove(KEY_LEGACY_TOKEN)
+    override suspend fun signOut() {
+        tokenLock.withLock {
+            inMemoryToken = null
+            persistedToken = null
+            context.secretsDataStore.edit { it.clear() }
+            context.dataStore.edit { prefs ->
+                prefs[KEY_USERNAME]?.ifEmpty { null }?.let { prefs.assignOldPet(it) }
+                prefs.remove(KEY_USERNAME)
+                prefs.remove(KEY_LEGACY_TOKEN)
+            }
         }
     }
 }
