@@ -165,12 +165,13 @@ class MainContentTest {
         onNodeWithText("Pet card").performClick()
         mainClock.advanceTimeBy(1000)
         onNodeWithText("raised by @octocoder").assertIsDisplayed()
-        onNodeWithText("Share").performClick()
+        // The test clock doesn't draw. There is no picture until the screen has really drawn a frame, so keep asking.
         waitUntil(timeoutMillis = 10_000) {
+            onNodeWithText("Share").performClick()
             mainClock.advanceTimeBy(100)
             shared.isNotEmpty()
         }
-        val picture = shared.single()
+        val picture = shared.first().readable()
         assertTrue(picture.width >= 320 && picture.height > picture.width, "${picture.width} x ${picture.height}")
         // Not blank: the top is the pet's belly color, and the pet itself is in the middle.
         val pixels = picture.toPixelMap()
