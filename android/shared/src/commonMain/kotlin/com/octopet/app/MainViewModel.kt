@@ -83,6 +83,7 @@ class MainViewModel(
     // ── OAuth Device Flow ────────────────────────────────────────────────────
 
     fun startOAuth() {
+        loadJob?.cancel()
         loadJob = viewModelScope.launch {
             _state.value = _state.value.copy(oauthStep = OAuthStep.REQUESTING, error = null)
             when (val result = requestDeviceCode(http)) {

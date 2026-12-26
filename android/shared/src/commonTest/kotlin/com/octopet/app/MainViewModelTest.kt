@@ -18,12 +18,14 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.yield
 
 class MainViewModelTest {
@@ -236,6 +238,51 @@ class MainViewModelTest {
         withTimeout(5.seconds) { saveFinished.await() }
         vm.until { !it.onboarded }
         assertNull(slowStore.token())
+    }
+
+    @Test fun overlappingOAuthLeavesNoTokenAfterSignOut() = onMain {
+        val oauthStore = FakeStore(token = null)
+        val pollStarted = Channel<Unit>(capacity = Channel.UNLIMITED)
+        val releasePolls = CompletableDeferred<Unit>()
+        val tokenSaved = CompletableDeferred<String>()
+        val watchingStore = object : PetStore by oauthStore {
+            override suspend fun saveCredentials(username: String, token: String) {
+                oauthStore.saveCredentials(username, token)
+                tokenSaved.complete(token)
+            }
+        }
+        val oauthHttp = HttpClient(MockEngine { request ->
+            when (request.url.encodedPath) {
+                "/login/device/code" -> respond(
+                    """{"device_code":"dev","user_code":"ABCD-EFGH","verification_uri":"https://github.com/login/device","expires_in":900,"interval":0}""",
+                )
+                "/login/oauth/access_token" -> {
+                    pollStarted.send(Unit)
+                    releasePolls.await()
+                    respond("""{"access_token":"late-token"}""")
+                }
+                else -> respond("", HttpStatusCode.NotFound)
+            }
+        })
+        val vm = MainViewModel(watchingStore, oauthHttp, clock)
+        try {
+            vm.startOAuth()
+            vm.until { it.oauthStep == OAuthStep.AWAITING_AUTH }
+            vm.startOAuth()
+            vm.until { it.oauthStep == OAuthStep.AWAITING_AUTH }
+            withTimeout(5.seconds) {
+                pollStarted.receive()
+                pollStarted.receive()
+            }
+            vm.signOut()
+            vm.until { it.oauthStep == OAuthStep.IDLE && it.userCode.isEmpty() }
+            releasePolls.complete(Unit)
+            val late = withTimeoutOrNull(2.seconds) { tokenSaved.await() }
+            assertNull(late, "a cancelled OAuth job must not save a token after sign-out")
+            assertNull(watchingStore.token())
+        } finally {
+            releasePolls.complete(Unit)
+        }
     }
 }
 
