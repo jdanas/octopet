@@ -91,7 +91,7 @@ internal fun HatchScreen(
     val glow by animateColorAsState(if (hatched) variant.belly else ButterSoft, tween(700))
     BoxWithConstraints(Modifier.fillMaxSize().background(Paper).background(Brush.verticalGradient(listOf(glow, Paper)))) {
         val compact = maxHeight < 520.dp
-        val petSize = if (compact) 120.dp else 260.dp
+        val petSize = if (compact) 100.dp else 260.dp
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -109,16 +109,16 @@ internal fun HatchScreen(
                         Text(
                             if (done) "It hatched!" else "Your egg is moving",
                             color = Ink,
-                            fontSize = 34.sp,
+                            fontSize = if (compact) 24.sp else 34.sp,
                             fontWeight = FontWeight.Bold,
                             letterSpacing = (-1).sp,
                             textAlign = TextAlign.Center,
                         )
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(if (compact) 2.dp else 8.dp))
                         Text(
                             if (done) "Meet your ${variant.name} octopet, one of ${PALETTES.size} colors." else "Tap it to help it out.",
                             color = InkSoft,
-                            fontSize = 16.sp,
+                            fontSize = if (compact) 14.sp else 16.sp,
                             textAlign = TextAlign.Center,
                         )
                     }
@@ -143,14 +143,22 @@ internal fun HatchScreen(
                 }
             }
             // Takes its space from the start, so that the pet stays where it hatched.
-            Box(Modifier.height(if (compact) 104.dp else 132.dp)) {
+            Box(Modifier.height(if (compact) 56.dp else 132.dp)) {
                 this@Column.AnimatedVisibility(
                     visible = hatched,
                     enter = fadeIn(tween(400, delayMillis = 900)) + slideInVertically(tween(400, delayMillis = 900)) { it / 3 },
                 ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        PrimaryButton("See its pet card", onClick = onShowCard)
-                        TextButton(onClick = onDone) { Text("Go to Home", color = InkMuted, fontSize = 14.sp) }
+                    val home = @Composable { TextButton(onClick = onDone) { Text("Go to Home", color = InkMuted, fontSize = 14.sp) } }
+                    if (compact) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.weight(1f)) { PrimaryButton("See its pet card", onClick = onShowCard) }
+                            home()
+                        }
+                    } else {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            PrimaryButton("See its pet card", onClick = onShowCard)
+                            home()
+                        }
                     }
                 }
             }

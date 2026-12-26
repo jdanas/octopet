@@ -156,7 +156,8 @@ class MainContentTest {
         }
         mainClock.advanceTimeBy(14_000)
         onNodeWithText("It hatched!").assertIsDisplayed()
-        assertTrue(onNodeWithText("Go to Home").getUnclippedBoundsInRoot().bottom <= 320.dp)
+        val bottom = onNodeWithText("Go to Home").getUnclippedBoundsInRoot().bottom
+        assertTrue(bottom <= 320.dp, "ends at $bottom")
     }
 
     @Test
