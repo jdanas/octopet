@@ -48,7 +48,7 @@ cd android
 ./gradlew :shared:connectedAndroidDeviceTest
 ```
 
-In GitHub Actions, the `android-device` job runs these tests on an Android emulator and uploads the launch and screen screenshots, test reports, and crash log under the `android-device` workflow artifact, plus an installable debug APK under `android-debug-apk` (kept for 14 days).
+In GitHub Actions, the `android` job builds and uploads an installable debug APK under `android-debug-apk` (kept for 14 days) on pull requests, pushes to `main`, and manual `workflow_dispatch` runs. The `android-device` job runs these tests on an Android emulator and uploads the launch and screen screenshots, test reports, and crash log under the `android-device` workflow artifact.
 
 ### iOS
 
