@@ -13,6 +13,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -42,29 +43,22 @@ import kotlin.math.sin
 // palettes — the surprise is revealed only when it hatches.
 
 data class OctoVariant(
+    val name: String,
     val body: Color,
     val bodyDark: Color,
     val belly: Color,
     val cheek: Color,
 )
 
-private val PALETTES = listOf(
-    // Moss (original)
-    OctoVariant(Color(0xFF6B9E4F), Color(0xFF4A7A36), Color(0xFFC8E0A8), Color(0xFFF5A9A0)),
-    // Coral
-    OctoVariant(Color(0xFFD96B4A), Color(0xFFA34B30), Color(0xFFFAE3DA), Color(0xFFFFC9A8)),
-    // Lavender
-    OctoVariant(Color(0xFF9278D4), Color(0xFF6B539E), Color(0xFFEDE7FA), Color(0xFFF5A9A0)),
-    // Sky
-    OctoVariant(Color(0xFF5A8FB8), Color(0xFF3F6C8E), Color(0xFFD4E8F3), Color(0xFFF5A9A0)),
-    // Rose
-    OctoVariant(Color(0xFFD86B8E), Color(0xFFA34B68), Color(0xFFFAD9E3), Color(0xFFFAC4D2)),
-    // Sand
-    OctoVariant(Color(0xFFC9A050), Color(0xFF8E6F2E), Color(0xFFFAF1D6), Color(0xFFF5A9A0)),
-    // Mint
-    OctoVariant(Color(0xFF52B79A), Color(0xFF347D67), Color(0xFFD2EFE3), Color(0xFFF5A9A0)),
-    // Slate
-    OctoVariant(Color(0xFF6E7A8A), Color(0xFF4A5563), Color(0xFFDDE3EB), Color(0xFFF5A9A0)),
+internal val PALETTES = listOf(
+    OctoVariant("Moss", Color(0xFF6B9E4F), Color(0xFF4A7A36), Color(0xFFC8E0A8), Color(0xFFF5A9A0)),
+    OctoVariant("Coral", Color(0xFFD96B4A), Color(0xFFA34B30), Color(0xFFFAE3DA), Color(0xFFFFC9A8)),
+    OctoVariant("Lavender", Color(0xFF9278D4), Color(0xFF6B539E), Color(0xFFEDE7FA), Color(0xFFF5A9A0)),
+    OctoVariant("Sky", Color(0xFF5A8FB8), Color(0xFF3F6C8E), Color(0xFFD4E8F3), Color(0xFFF5A9A0)),
+    OctoVariant("Rose", Color(0xFFD86B8E), Color(0xFFA34B68), Color(0xFFFAD9E3), Color(0xFFFAC4D2)),
+    OctoVariant("Sand", Color(0xFFC9A050), Color(0xFF8E6F2E), Color(0xFFFAF1D6), Color(0xFFF5A9A0)),
+    OctoVariant("Mint", Color(0xFF52B79A), Color(0xFF347D67), Color(0xFFD2EFE3), Color(0xFFF5A9A0)),
+    OctoVariant("Slate", Color(0xFF6E7A8A), Color(0xFF4A5563), Color(0xFFDDE3EB), Color(0xFFF5A9A0)),
 )
 
 private val DefaultVariant = PALETTES[0]
@@ -193,11 +187,11 @@ private fun DrawScope.drawPet(pet: PetAnimator, stage: PetStage, mood: PetMood, 
         translate(left = pet.shakeX, top = pet.height)
         rotate(pet.lean.value + pet.rock, pivot = Offset(100f, GROUND))
         // Wider when it is squashed and thinner when it stretches, so it keeps its volume.
-        scale(scaleX = 1f - stretch * 0.7f, scaleY = 1f + stretch, pivot = Offset(100f, GROUND))
+        scale(scaleX = (1f - stretch * 0.7f) * pet.scale, scaleY = (1f + stretch) * pet.scale, pivot = Offset(100f, GROUND))
         rotate(pet.turn, pivot = Offset(100f, 112f))
     }) {
         when {
-            stage == PetStage.EGG -> drawEgg()
+            stage == PetStage.EGG -> drawEgg(pet.crack)
             build == null -> drawSprout(pet, mood, v)
             else -> drawOcto(build, pet, mood, v)
         }
@@ -212,7 +206,7 @@ private fun DrawScope.drawPet(pet: PetAnimator, stage: PetStage, mood: PetMood, 
     }
 }
 
-private fun DrawScope.drawEgg() {
+private fun DrawScope.drawEgg(crack: Float) {
     drawOval(EggShell, topLeft = Offset(45f, 42f), size = Size(110f, 136f))
     val crack1 = Path().apply { moveTo(75f, 90f); lineTo(85f, 100f); lineTo(80f, 110f); lineTo(92f, 120f) }
     drawPath(crack1, EggShellDark, style = line(1.5f))
@@ -221,6 +215,19 @@ private fun DrawScope.drawEgg() {
     drawCircle(EggShellDark.copy(alpha = 0.4f), radius = 4f, center = Offset(85f, 130f))
     drawCircle(EggShellDark.copy(alpha = 0.4f), radius = 3f, center = Offset(115f, 140f))
     drawCircle(EggShellDark.copy(alpha = 0.4f), radius = 2.5f, center = Offset(105f, 85f))
+    if (crack <= 0f) return
+    // The crack grows from the middle to both sides, and light comes through as it widens.
+    clipRect(left = 100f - 57f * crack, right = 100f + 57f * crack) {
+        drawPath(HATCH_CRACK, EggShellDark, style = line(3f + 5f * crack))
+        drawPath(HATCH_CRACK, CrownGoldLight, style = line(1f + 3.5f * crack))
+    }
+}
+
+private val HATCH_CRACK = Path().apply {
+    moveTo(47f, 101f)
+    for ((x, y) in listOf(58f to 92f, 68f to 106f, 80f to 94f, 91f to 109f, 102f to 95f, 113f to 108f, 124f to 93f, 135f to 105f, 144f to 95f, 153f to 101f)) lineTo(x, y)
+    moveTo(80f, 94f); lineTo(74f, 80f); lineTo(80f, 71f)
+    moveTo(113f, 108f); lineTo(121f, 121f); lineTo(115f, 133f)
 }
 
 private fun DrawScope.drawSprout(pet: PetAnimator, mood: PetMood, v: OctoVariant) {
@@ -447,6 +454,18 @@ private fun DrawScope.drawParticle(p: Particle) {
     when (p.kind) {
         ParticleKind.INK -> drawCircle(Color(0xFF3A3550).copy(alpha = alpha * 0.55f), radius = r * (0.6f + p.life), center = Offset(p.x, p.y))
         ParticleKind.CHIP -> drawCircle(EggShellDark.copy(alpha = alpha), radius = r, center = Offset(p.x, p.y))
+        ParticleKind.SHELL -> withTransform({ rotate(p.age * (if (p.tint % 2 == 0) 340f else -260f) + p.tint * 50f, pivot = Offset(p.x, p.y)) }) {
+            val piece = Path().apply {
+                moveTo(p.x - r, p.y + r * 0.3f)
+                lineTo(p.x - r * 0.4f, p.y - r * 0.8f)
+                lineTo(p.x + r * 0.7f, p.y - r * (0.5f + p.tint % 3 * 0.15f))
+                lineTo(p.x + r, p.y + r * 0.4f)
+                lineTo(p.x + r * 0.2f, p.y + r * 0.2f)
+                lineTo(p.x - r * 0.3f, p.y + r * 0.8f)
+                close()
+            }
+            drawPath(piece, (if (p.tint % 3 == 0) EggShellDark else EggShell).copy(alpha = alpha))
+        }
         ParticleKind.HEART -> {
             val x = p.x + sin(p.age * 5f) * 3f
             val heart = Path().apply {

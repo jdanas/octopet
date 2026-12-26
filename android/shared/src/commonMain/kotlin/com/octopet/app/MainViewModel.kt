@@ -177,6 +177,18 @@ class MainViewModel(
         viewModelScope.launch { store.saveSeen(username, seenNow(shown.goals, shown.appState)) }
     }
 
+    /** The hatching was watched to its end. Goals reached at the same time are still for Home to celebrate. */
+    fun hatchingShown() {
+        val shown = _state.value
+        val username = shown.user?.username ?: return
+        val celebration = shown.celebration?.takeIf { it.hatched } ?: return
+        val rest = Celebration(newContributions = 0, goals = celebration.goals).takeIf { it.goals.isNotEmpty() }
+        _state.update { it.copy(celebration = rest) }
+        val waiting = celebration.goals.map { it.kind }.toSet()
+        val seen = seenNow(shown.goals, shown.appState).let { it.copy(reachedGoals = it.reachedGoals - waiting) }
+        viewModelScope.launch { store.saveSeen(username, seen) }
+    }
+
     fun retryBadges() {
         viewModelScope.launch {
             val username = _state.value.user?.username ?: return@launch
@@ -278,7 +290,9 @@ class MainViewModel(
     /** With [keepOnError], a failure leaves the last data up, and [quiet] doesn't mention it either. */
     private suspend fun load(token: String, keepOnError: Boolean = false, quiet: Boolean = false) {
         lateinit var profile: PetProfile
+        var newPet = false
         val fetched = fetchGitHubData(token, http) { login ->
+            newPet = store.petProfile(login) == null
             profile = ensurePetProfile(login)
             profile.signupDate
         }
@@ -325,6 +339,10 @@ class MainViewModel(
                     petContributions = data.petContributions,
                     variantSeed      = profile.variantSeed,
                 )
+                // On a busy first day the egg opens right away, and that shouldn't go unseen.
+                if (newPet && appState.stage != PetStage.EGG) {
+                    store.saveSeen(data.username, seenNow(goals, appState).copy(petContributions = 0))
+                }
                 val celebration = celebrationSince(store.seen(data.username), goals, appState)
                 if (celebration == null) store.saveSeen(data.username, seenNow(goals, appState))
 

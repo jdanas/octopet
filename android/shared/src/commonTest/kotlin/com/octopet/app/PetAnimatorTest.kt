@@ -84,6 +84,28 @@ class PetAnimatorTest {
         assertEquals(setOf<PetReaction?>(PetReaction.EGG_ROCK, PetReaction.EGG_HOP), seen.toSet())
     }
 
+    @Test
+    fun anEggCracksOpenAndThePetJumpsOut() {
+        val pet = pet(PetStage.EGG)
+        var before = 0f
+        repeat(PetAnimator.CRACKS_TO_HATCH) {
+            pet.crackEgg()
+            pet.run(1f)
+            assertTrue(pet.crack > before)
+            before = pet.crack
+        }
+        assertEquals(1f, pet.crack)
+
+        pet.hatch(PetStage.SPROUT)
+        assertEquals(0f, pet.scale)
+        assertEquals(PetReaction.CHEER, pet.reaction)
+        pet.run(1f)
+        assertEquals(1f, pet.scale)
+        pet.run(5f)
+        assertNull(pet.reaction)
+        assertTrue(pet.particles.isEmpty())
+    }
+
     /** Taps at random moments, on every stage and mood, never leave the pet in the air, stretched or off balance. */
     @Test
     fun alwaysSettlesAfterBeingPlayedWith() {
