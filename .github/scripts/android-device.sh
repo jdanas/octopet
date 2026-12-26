@@ -4,6 +4,17 @@ set -euo pipefail
 out="android/build/android-device"
 mkdir -p "$out"
 
+FIXTURE=".github/fixtures/old-version.preferences_pb"
+FIXTURE_TOKEN="octopet_fixture_not_a_real_token_001"
+FIXTURE_DATE="2026-03-04"
+FIXTURE_SEED="42"
+
+failures=0
+fail() {
+  echo "FAIL: $*" >&2
+  failures=$((failures + 1))
+}
+
 # Suppress system ANR dialogs (e.g. Pixel Launcher on cold CI boots) so they do not cover screenshots.
 adb shell settings put global hide_error_dialogs 1 || true
 adb shell settings put secure anr_show_background 0 || true
@@ -11,6 +22,7 @@ adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS || true
 
 adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 
+# ── Smoke launch ─────────────────────────────────────────────────────────────
 launch_rc=0
 adb shell am start -W -n com.octopet.app/.MainActivity || launch_rc=$?
 sleep 5
@@ -36,12 +48,337 @@ if grep -q "com.octopet.app" "$out/crash.log"; then
   exit 1
 fi
 
+# ── Helpers ──────────────────────────────────────────────────────────────────
+seed_old_version() {
+  adb shell am force-stop com.octopet.app || true
+  adb shell pm clear com.octopet.app >/dev/null
+  local b64
+  b64=$(base64 < "$FIXTURE" | tr -d '\n')
+  adb shell "run-as com.octopet.app sh -c 'mkdir -p files/datastore && printf %s \"$b64\" | base64 -d > files/datastore/octopet_prefs.preferences_pb'"
+}
+
+wait_for_ui_text() {
+  local needle="$1"
+  local xml_out="$2"
+  local attempts="${3:-15}"
+  for _ in $(seq 1 "$attempts"); do
+    adb shell uiautomator dump /sdcard/Download/ui-dump.xml >/dev/null 2>&1 || true
+    adb exec-out cat /sdcard/Download/ui-dump.xml > "$xml_out" 2>/dev/null || true
+    if grep -q "$needle" "$xml_out" 2>/dev/null; then
+      return 0
+    fi
+    sleep 2
+  done
+  return 1
+}
+
+decode_prefs_py() {
+  python3 - "$1" <<'PY'
+import json, sys, pathlib
+
+buf = pathlib.Path(sys.argv[1]).read_bytes()
+def read_varint(b, i):
+    shift = 0; val = 0
+    while True:
+        byte = b[i]; i += 1
+        val |= (byte & 0x7f) << shift
+        if not (byte & 0x80):
+            return val, i
+        shift += 7
+
+res = {}
+i = 0
+while i < len(buf):
+    tag, i = read_varint(buf, i)
+    if tag != 0x0a:
+        raise ValueError(f"unexpected top tag {tag:#x}")
+    ln, i = read_varint(buf, i)
+    end = i + ln
+    k = None; v = None
+    while i < end:
+        etag, i = read_varint(buf, i)
+        if etag == 0x0a:
+            klen, i = read_varint(buf, i)
+            k = buf[i:i+klen].decode("utf-8"); i += klen
+        elif etag == 0x12:
+            vlen, i = read_varint(buf, i)
+            vend = i + vlen
+            while i < vend:
+                vtag, i = read_varint(buf, i)
+                if vtag == 0x2a:
+                    slen, i = read_varint(buf, i)
+                    v = buf[i:i+slen].decode("utf-8"); i += slen
+                elif vtag == 0x20:
+                    v, i = read_varint(buf, i)
+                else:
+                    raise ValueError(f"unexpected value tag {vtag:#x}")
+    res[k] = v
+print(json.dumps(res, sort_keys=True))
+PY
+}
+
+# ── Live A: updating from old version ────────────────────────────────────────
+echo "=== Live A: updating from old version ==="
+seed_old_version
+adb shell am start -W -n com.octopet.app/.MainActivity >/dev/null
+live_a_ui_ok=0
+if wait_for_ui_text "GitHub signed you out" "$out/live-a-ui.xml" 20; then
+  live_a_ui_ok=1
+fi
+adb exec-out screencap -p > "$out/live-a.png" || true
+
+if [ "$live_a_ui_ok" -ne 1 ]; then
+  fail "Live A: UI did not show 'GitHub signed you out'"
+else
+  echo "PASS: Live A UI showed 'GitHub signed you out'"
+fi
+
+# Check that the made-up token appears in NO file under app's files/ directory.
+app_files=$(adb shell "run-as com.octopet.app find files -type f" | tr -d '\r')
+echo "Live A app files:" | tee "$out/live-a-files.txt"
+printf '%s\n' "$app_files" | tee -a "$out/live-a-files.txt"
+token_leaked=0
+while IFS= read -r relpath; do
+  [ -z "$relpath" ] && continue
+  dump_file="$out/live-a-$(printf '%s' "$relpath" | tr '/.' '__').bin"
+  adb exec-out run-as com.octopet.app cat "$relpath" > "$dump_file"
+  if python3 -c "import pathlib, sys; sys.exit(0 if sys.argv[2].encode() in pathlib.Path(sys.argv[1]).read_bytes() else 1)" "$dump_file" "$FIXTURE_TOKEN"; then
+    fail "Live A: made-up token found in plaintext in $relpath"
+    token_leaked=1
+  fi
+done <<< "$app_files"
+if [ "$token_leaked" -eq 0 ]; then
+  echo "PASS: Live A made-up token absent from all files under app files/"
+fi
+
+# Check pet date and seed are still in octopet_prefs.
+adb exec-out run-as com.octopet.app cat files/datastore/octopet_prefs.preferences_pb > "$out/live-a-prefs.pb"
+live_a_prefs_json=$(decode_prefs_py "$out/live-a-prefs.pb")
+echo "Live A octopet_prefs: $live_a_prefs_json" | tee "$out/live-a-prefs.json"
+if ! python3 - "$live_a_prefs_json" "$FIXTURE_DATE" "$FIXTURE_SEED" <<'PY'
+import json, sys
+d = json.loads(sys.argv[1])
+assert d.get("pet_signup_date/octo") == sys.argv[2], f"date mismatch: {d}"
+assert d.get("pet_variant_seed/octo") == int(sys.argv[3]), f"seed mismatch: {d}"
+PY
+then
+  fail "Live A: pet date/seed missing or changed in octopet_prefs"
+else
+  echo "PASS: Live A pet date and seed preserved in octopet_prefs"
+fi
+
+# ── Live B: signing out ──────────────────────────────────────────────────────
+echo "=== Live B: signing out ==="
+tap_coords=$(python3 - "$out/live-a-ui.xml" <<'PY' || true
+import re, sys, xml.etree.ElementTree as ET
+tree = ET.parse(sys.argv[1])
+for node in tree.iter("node"):
+    if node.attrib.get("text") == "Sign in again":
+        m = re.match(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", node.attrib.get("bounds", ""))
+        if m:
+            x1, y1, x2, y2 = map(int, m.groups())
+            print(f"{(x1+x2)//2} {(y1+y2)//2}")
+            sys.exit(0)
+sys.exit(1)
+PY
+)
+if [ -z "$tap_coords" ]; then
+  fail "Live B: could not locate 'Sign in again' button in UI dump"
+else
+  # shellcheck disable=SC2086
+  adb shell input tap $tap_coords
+  if wait_for_ui_text "A little companion" "$out/live-b-ui.xml" 10; then
+    echo "PASS: Live B intro appeared after tapping Sign in again"
+  else
+    fail "Live B: intro did not appear after tapping Sign in again"
+  fi
+  adb exec-out screencap -p > "$out/live-b.png" || true
+
+  adb exec-out run-as com.octopet.app cat files/datastore/octopet_prefs.preferences_pb > "$out/live-b-prefs.pb"
+  live_b_prefs_json=$(decode_prefs_py "$out/live-b-prefs.pb")
+  echo "Live B octopet_prefs: $live_b_prefs_json" | tee "$out/live-b-prefs.json"
+  if ! python3 - "$live_b_prefs_json" "$FIXTURE_DATE" "$FIXTURE_SEED" <<'PY'
+import json, sys
+d = json.loads(sys.argv[1])
+assert d.get("pet_signup_date/octo") == sys.argv[2], f"date mismatch: {d}"
+assert d.get("pet_variant_seed/octo") == int(sys.argv[3]), f"seed mismatch: {d}"
+assert "github_token" not in d, f"plain token still in prefs: {d}"
+PY
+  then
+    fail "Live B: octopet_prefs missing pet or still has token after sign-out"
+  else
+    echo "PASS: Live B pet preserved and no token in octopet_prefs"
+  fi
+
+  if adb shell "run-as com.octopet.app test -f files/datastore/octopet_secrets.preferences_pb"; then
+    adb exec-out run-as com.octopet.app cat files/datastore/octopet_secrets.preferences_pb > "$out/live-b-secrets.pb"
+    live_b_secrets_json=$(decode_prefs_py "$out/live-b-secrets.pb")
+    echo "Live B octopet_secrets: $live_b_secrets_json" | tee "$out/live-b-secrets.json"
+    if [ "$live_b_secrets_json" != "{}" ]; then
+      fail "Live B: octopet_secrets still has entries after sign-out: $live_b_secrets_json"
+    else
+      echo "PASS: Live B octopet_secrets has no token entry"
+    fi
+  else
+    fail "Live B: octopet_secrets.preferences_pb not present after migration"
+  fi
+fi
+
+# ── Live C: backup exclusion ─────────────────────────────────────────────────
+echo "=== Live C: backup exclusion ==="
+seed_old_version
+adb shell am start -W -n com.octopet.app/.MainActivity >/dev/null
+wait_for_ui_text "GitHub signed you out" "$out/live-c-ui.xml" 20 || true
+
+adb root >/dev/null 2>&1 || true
+adb wait-for-device
+transports=$(adb shell bmgr list transports | tr -d '\r')
+echo "Available backup transports:" | tee "$out/live-c-transports.txt"
+printf '%s\n' "$transports" | tee -a "$out/live-c-transports.txt"
+
+local_transport=$(printf '%s\n' "$transports" | sed 's/^[ *]*//' | grep -i 'LocalTransport' | head -n 1 || true)
+if [ -z "$local_transport" ]; then
+  fail "Live C: Android local backup transport is not available on this emulator image"
+else
+  echo "Using local transport: $local_transport"
+  adb shell bmgr enable true | tee "$out/live-c-bmgr.log"
+  adb shell bmgr transport "$local_transport" | tee -a "$out/live-c-bmgr.log"
+  adb shell bmgr init "$local_transport" | tee -a "$out/live-c-bmgr.log" || true
+  adb shell bmgr backupnow com.octopet.app | tee -a "$out/live-c-bmgr.log"
+
+  backup_paths=$(adb shell "find /data /cache -path '*backup*' -o -path '*localtransport*' 2>/dev/null | grep 'com.octopet.app' || true" | tr -d '\r')
+  echo "Backup candidate paths:" | tee "$out/live-c-paths.txt"
+  printf '%s\n' "$backup_paths" | tee -a "$out/live-c-paths.txt"
+
+  backup_file=$(printf '%s\n' "$backup_paths" | grep '_full/com.octopet.app' | head -n 1 || true)
+  if [ -z "$backup_file" ]; then
+    backup_file=$(printf '%s\n' "$backup_paths" | head -n 1 || true)
+  fi
+
+  if [ -z "$backup_file" ]; then
+    fail "Live C: could not locate backup file for com.octopet.app"
+  else
+    adb exec-out cat "$backup_file" > "$out/live-c-backup.bin"
+    if ! python3 - "$out/live-c-backup.bin" "$FIXTURE_TOKEN" "$FIXTURE_DATE" <<'PY' | tee "$out/live-c-inspect.txt"
+import io, pathlib, sys, tarfile, zlib
+
+raw = pathlib.Path(sys.argv[1]).read_bytes()
+token = sys.argv[2].encode("utf-8")
+date = sys.argv[3].encode("utf-8")
+
+print(f"backup_raw_bytes={len(raw)}")
+data = raw
+try:
+    data = zlib.decompress(raw)
+    print(f"decompressed_bytes={len(data)} (zlib)")
+except zlib.error:
+    print("not zlib-compressed; trying raw tar")
+
+members = []
+prefs_bytes = None
+try:
+    with tarfile.open(fileobj=io.BytesIO(data), mode="r:*") as tf:
+        for m in tf.getmembers():
+            members.append(m.name)
+            if m.name.endswith("octopet_prefs.preferences_pb"):
+                f = tf.extractfile(m)
+                if f is not None:
+                    prefs_bytes = f.read()
+except tarfile.TarError as e:
+    print(f"tar parse error: {e}")
+
+print("members:")
+for name in members:
+    print(f"  {name}")
+
+errors = []
+has_prefs = any("octopet_prefs.preferences_pb" in m for m in members)
+has_secrets = any("octopet_secrets" in m for m in members)
+if not has_prefs:
+    errors.append("backup missing octopet_prefs.preferences_pb")
+if prefs_bytes is not None and date not in prefs_bytes:
+    errors.append("octopet_prefs in backup missing pet signup date")
+if has_secrets:
+    errors.append("backup contains octopet_secrets")
+if token in raw or token in data:
+    errors.append("backup contains made-up token")
+
+if errors:
+    for e in errors:
+        print(f"BACKUP_CHECK_ERROR: {e}")
+    sys.exit(1)
+print("PASS: backup contains octopet_prefs and excludes octopet_secrets and token")
+PY
+    then
+      fail "Live C: backup inspection failed (see live-c-inspect.txt)"
+    fi
+  fi
+fi
+
+adb unroot >/dev/null 2>&1 || true
+adb wait-for-device
+adb shell pm clear com.octopet.app >/dev/null || true
+
+# ── Instrumented device tests ────────────────────────────────────────────────
+echo "=== Running connectedAndroidDeviceTest ==="
+adb logcat -c || true
 test_rc=0
 (cd android && ./gradlew :shared:connectedAndroidDeviceTest) || test_rc=$?
 
 for name in home goals badges profile; do
   adb pull "/sdcard/Download/${name}.png" "$out/${name}.png" || true
 done
+adb logcat -d -s OctopetPerf > "$out/token-perf.log" || true
+cat "$out/token-perf.log" || true
 adb logcat -d -b crash > "$out/crash-after-tests.log" || true
 
-exit "$test_rc"
+if [ "$test_rc" -ne 0 ]; then
+  fail "connectedAndroidDeviceTest exited with $test_rc"
+fi
+
+if ! python3 - <<'PY'
+import pathlib, sys, xml.etree.ElementTree as ET
+xml_files = list(pathlib.Path("android/shared/build/outputs/androidTest-results").rglob("*.xml"))
+total = 0
+for f in xml_files:
+    root = ET.parse(f).getroot()
+    total += sum(1 for _ in root.iter("testcase"))
+print(f"device_tests_executed={total}")
+if total == 0:
+    print("ERROR: 0 device tests executed")
+    sys.exit(1)
+PY
+then
+  fail "connectedAndroidDeviceTest ran 0 tests"
+fi
+
+# ── Launch probe (9 cold starts after emulator post-boot services settle) ────
+echo "=== Launch probe (9 cold starts) ==="
+adb shell pm clear com.octopet.app >/dev/null
+: > "$out/launch-probe.txt"
+for i in 1 2 3 4 5 6 7 8 9; do
+  adb shell am force-stop com.octopet.app
+  sleep 1
+  start_out=$(adb shell am start -W -n com.octopet.app/.MainActivity)
+  total_ms=$(printf '%s\n' "$start_out" | awk -F': ' '/TotalTime:/ {gsub(/\r/, "", $2); print $2}')
+  if [ -z "$total_ms" ]; then
+    fail "Launch probe run $i missing TotalTime"
+  else
+    echo "run=$i TotalTime=$total_ms" | tee -a "$out/launch-probe.txt"
+  fi
+done
+python3 - "$out/launch-probe.txt" <<'PY' | tee -a "$out/launch-probe.txt"
+import statistics, sys, pathlib
+vals = []
+for line in pathlib.Path(sys.argv[1]).read_text().splitlines():
+    if "TotalTime=" in line:
+        vals.append(int(line.split("TotalTime=")[1]))
+med = statistics.median(vals)
+spread_pct = ((max(vals) - min(vals)) / med * 100.0) if med else 0.0
+print(f"launch_probe samples={len(vals)} min_ms={min(vals)} median_ms={med} max_ms={max(vals)} spread_pct={spread_pct:.1f}")
+PY
+
+echo "=== Summary: failures=$failures ==="
+if [ "$failures" -ne 0 ]; then
+  exit 1
+fi

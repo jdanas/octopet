@@ -6,6 +6,7 @@ import com.octopet.app.data.*
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flowOn
@@ -82,6 +83,7 @@ class MainViewModel(
     // ── OAuth Device Flow ────────────────────────────────────────────────────
 
     fun startOAuth() {
+        loadJob?.cancel()
         loadJob = viewModelScope.launch {
             _state.value = _state.value.copy(oauthStep = OAuthStep.REQUESTING, error = null)
             when (val result = requestDeviceCode(http)) {
@@ -184,14 +186,23 @@ class MainViewModel(
     }
 
     fun signOut() {
-        loadJob?.cancel()
-        badgesJob?.cancel()
-        xpJob?.cancel()
+        val loading = loadJob
+        val badges = badgesJob
+        val xp = xpJob
+        loadJob = null
+        badgesJob = null
+        xpJob = null
+        loading?.cancel()
+        badges?.cancel()
+        xp?.cancel()
         pet = null
         lastLoad = null
         badgesGrid = null
         xpGrid = null
         viewModelScope.launch {
+            loading?.cancelAndJoin()
+            badges?.cancelAndJoin()
+            xp?.cancelAndJoin()
             store.signOut()
             _state.value = UiState()
         }

@@ -18,12 +18,16 @@ import com.octopet.app.data.decodeLedger
 import com.octopet.app.data.decodeSeen
 import com.octopet.app.data.encode
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.datetime.LocalDate
 
 internal val Context.dataStore: DataStore<Preferences> by preferencesDataStore("octopet_prefs")
+internal val Context.secretsDataStore: DataStore<Preferences> by preferencesDataStore("octopet_secrets")
 
-private val KEY_USERNAME     = stringPreferencesKey("github_username")
-private val KEY_TOKEN        = stringPreferencesKey("github_token")
+private val KEY_USERNAME         = stringPreferencesKey("github_username")
+private val KEY_LEGACY_TOKEN     = stringPreferencesKey("github_token")
+internal val KEY_ENCRYPTED_TOKEN = stringPreferencesKey("github_token_enc")
 
 private fun goalsKey(username: String)     = stringPreferencesKey("goals/$username")
 private fun xpKey(username: String)        = stringPreferencesKey("xp/$username")
@@ -32,10 +36,47 @@ private fun seenKey(username: String)      = stringPreferencesKey("seen/$usernam
 private fun signupDateKey(suffix: String)  = stringPreferencesKey("pet_signup_date$suffix")
 private fun variantSeedKey(suffix: String) = longPreferencesKey("pet_variant_seed$suffix")
 
-class DataStorePetStore(private val context: Context) : PetStore {
+class DataStorePetStore internal constructor(
+    private val context: Context,
+    private val vault: TokenCipher,
+) : PetStore {
 
-    override suspend fun token(): String? =
-        context.dataStore.data.first()[KEY_TOKEN]?.takeIf { it.isNotEmpty() }
+    constructor(context: Context) : this(context, TokenVault())
+
+    private val tokenLock = Mutex()
+    private var inMemoryToken: String? = null
+    private var persistedToken: String? = null
+
+    override suspend fun token(): String? = tokenLock.withLock {
+        inMemoryToken?.let { return@withLock it }
+
+        val legacyToken = context.dataStore.data.first()[KEY_LEGACY_TOKEN]?.takeIf { it.isNotEmpty() }
+        val existingEncrypted = context.secretsDataStore.data.first()[KEY_ENCRYPTED_TOKEN]?.takeIf { it.isNotEmpty() }
+
+        if (legacyToken != null) {
+            val alreadyMigrated = existingEncrypted?.let(vault::decrypt)?.takeIf { it.isNotEmpty() }
+            if (alreadyMigrated != null) {
+                context.dataStore.edit { it.remove(KEY_LEGACY_TOKEN) }
+                persistedToken = alreadyMigrated
+                return@withLock alreadyMigrated
+            }
+            val encrypted = vault.encrypt(legacyToken)
+            if (encrypted != null) {
+                context.secretsDataStore.edit { it[KEY_ENCRYPTED_TOKEN] = encrypted }
+                context.dataStore.edit { it.remove(KEY_LEGACY_TOKEN) }
+                persistedToken = legacyToken
+            } else {
+                inMemoryToken = legacyToken
+            }
+            return@withLock legacyToken
+        }
+
+        val decrypted = existingEncrypted?.let(vault::decrypt)?.takeIf { it.isNotEmpty() }
+        if (decrypted != null) {
+            persistedToken = decrypted
+        }
+        decrypted
+    }
 
     override suspend fun petProfile(username: String): PetProfile? =
         context.dataStore.edit { prefs ->
@@ -43,9 +84,25 @@ class DataStorePetStore(private val context: Context) : PetStore {
         }.readPet("/$username")
 
     override suspend fun saveCredentials(username: String, token: String) {
-        context.dataStore.edit { prefs ->
-            prefs[KEY_USERNAME] = username
-            prefs[KEY_TOKEN]    = token
+        tokenLock.withLock {
+            val alreadySaved = persistedToken == token &&
+                !context.secretsDataStore.data.first()[KEY_ENCRYPTED_TOKEN].isNullOrEmpty()
+            if (!alreadySaved) {
+                val encrypted = vault.encrypt(token)
+                if (encrypted != null) {
+                    context.secretsDataStore.edit { it[KEY_ENCRYPTED_TOKEN] = encrypted }
+                    persistedToken = token
+                    inMemoryToken = null
+                } else {
+                    context.secretsDataStore.edit { it.remove(KEY_ENCRYPTED_TOKEN) }
+                    persistedToken = null
+                    inMemoryToken = token
+                }
+            }
+            context.dataStore.edit { prefs ->
+                prefs[KEY_USERNAME] = username
+                prefs.remove(KEY_LEGACY_TOKEN)
+            }
         }
     }
 
@@ -75,10 +132,15 @@ class DataStorePetStore(private val context: Context) : PetStore {
     }
 
     override suspend fun signOut() {
-        context.dataStore.edit { prefs ->
-            prefs[KEY_USERNAME]?.ifEmpty { null }?.let { prefs.assignOldPet(it) }
-            prefs.remove(KEY_USERNAME)
-            prefs.remove(KEY_TOKEN)
+        tokenLock.withLock {
+            inMemoryToken = null
+            persistedToken = null
+            context.secretsDataStore.edit { it.clear() }
+            context.dataStore.edit { prefs ->
+                prefs[KEY_USERNAME]?.ifEmpty { null }?.let { prefs.assignOldPet(it) }
+                prefs.remove(KEY_USERNAME)
+                prefs.remove(KEY_LEGACY_TOKEN)
+            }
         }
     }
 }

@@ -6,7 +6,7 @@ Push code, open pull requests, and keep your streak going to hatch your mystery 
 
 ## Features
 
-- **GitHub OAuth Device Flow** — sign in without pasting a personal access token; credentials are stored in Keychain on iOS and DataStore on Android.
+- **GitHub OAuth Device Flow** — sign in without pasting a personal access token; the token is stored in Keychain on iOS and encrypted with Android Keystore in a backup-excluded DataStore on Android.
 - **Mystery-box pet & evolution** — each account rolls a deterministic color variant at sign-up and evolves across 5 stages (*Egg → Sprout → Hatchling → Fledgling → Elder*) based on post-signup contributions.
 - **Interactive companion & celebrations** — tap, pet, or wake up your Octo-pet with physics-driven animations; it eats new contributions and celebrates reached goals and level-ups.
 - **Commit XP & levels** — commits on default branches are scored by kind and size, saved in a persistent per-account ledger so earned XP never goes down.
