@@ -2,6 +2,7 @@ package com.octopet.app.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -13,10 +14,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.octopet.app.data.*
@@ -39,12 +43,30 @@ fun ProfileScreen(
         is BadgesState.Failed -> "–"
     }
 
+    val uriHandler = LocalUriHandler.current
     var confirmSignOut by remember { mutableStateOf(false) }
     if (confirmSignOut) {
         AlertDialog(
             onDismissRequest = { confirmSignOut = false },
             title = { Text("Sign out?") },
-            text = { Text("Your pet stays on this phone and comes back when you sign in again as @${user.username}.") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Your pet stays on this phone and comes back when you sign in again as @${user.username}.")
+                    Text("Octopet stays connected to your GitHub account until you remove it there.")
+                    Text(
+                        text = "Manage on GitHub",
+                        color = MossDeep,
+                        fontWeight = FontWeight.SemiBold,
+                        textDecoration = TextDecoration.Underline,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable(role = Role.Button) {
+                                uriHandler.openUri(GITHUB_APP_SETTINGS_URL)
+                            }
+                            .padding(vertical = 4.dp),
+                    )
+                }
+            },
             confirmButton = {
                 TextButton(onClick = { confirmSignOut = false; onSignOut() }) { Text("Sign out", color = Coral) }
             },

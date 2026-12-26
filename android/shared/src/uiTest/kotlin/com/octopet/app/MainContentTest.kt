@@ -2,7 +2,10 @@
 
 package com.octopet.app
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -21,6 +24,7 @@ import com.octopet.app.data.ScoredCommit
 import com.octopet.app.data.XpProgress
 import com.octopet.app.ui.theme.OctopetTheme
 import kotlin.test.Test
+import kotlin.test.assertEquals
 
 class MainContentTest {
 
@@ -86,5 +90,50 @@ class MainContentTest {
         onNodeWithText("fix: egg").assertIsDisplayed().performClick()
         mainClock.advanceTimeBy(1000)
         onNodeWithText("10 for the commit + 15 for a fix + 15 for its size (40 lines)").assertExists()
+    }
+
+    @Test
+    fun signOutDialogLinksToGitHubAccessWithoutSigningOut() = runComposeUiTest {
+        mainClock.autoAdvance = false
+        val opened = mutableListOf<String>()
+        val uriHandler = object : UriHandler {
+            override fun openUri(uri: String) {
+                opened += uri
+            }
+        }
+        var signOuts = 0
+        setContent {
+            CompositionLocalProvider(LocalUriHandler provides uriHandler) {
+                OctopetTheme {
+                    MainContent(
+                        UiState(onboarded = true, user = MockData.user),
+                        onRetryBadges = {},
+                        onSignOut = { signOuts++ },
+                    )
+                }
+            }
+        }
+
+        onNodeWithText("Profile").performClick()
+        mainClock.advanceTimeBy(500)
+        onNodeWithContentDescription("Sign out").performClick()
+        mainClock.advanceTimeBy(500)
+
+        onNodeWithText("Sign out?").assertIsDisplayed()
+        onNodeWithText(
+            "Octopet stays connected to your GitHub account until you remove it there.",
+        ).assertIsDisplayed()
+
+        onNodeWithText("Manage on GitHub").assertIsDisplayed().performClick()
+        mainClock.advanceTimeBy(500)
+        assertEquals(
+            listOf("https://github.com/settings/connections/applications/Ov23liaP6lM1pGCnQl17"),
+            opened,
+        )
+        assertEquals(0, signOuts)
+
+        onNodeWithText("Sign out").performClick()
+        mainClock.advanceTimeBy(500)
+        assertEquals(1, signOuts)
     }
 }

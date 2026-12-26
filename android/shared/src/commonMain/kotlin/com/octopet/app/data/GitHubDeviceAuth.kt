@@ -19,6 +19,7 @@ import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonObject
 
 const val GITHUB_CLIENT_ID = "Ov23liaP6lM1pGCnQl17"
+const val GITHUB_APP_SETTINGS_URL = "https://github.com/settings/connections/applications/$GITHUB_CLIENT_ID"
 private const val DEVICE_SCOPE = "repo read:user read:org"
 
 data class DeviceCodeResponse(
