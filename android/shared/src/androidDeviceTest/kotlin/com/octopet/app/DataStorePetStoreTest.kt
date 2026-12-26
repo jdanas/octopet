@@ -1,5 +1,6 @@
 package com.octopet.app
 
+import android.util.Base64
 import android.util.Log
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
@@ -15,6 +16,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
@@ -28,11 +30,13 @@ class DataStorePetStoreTest {
 
     @BeforeTest fun setUp() = runBlocking {
         context.dataStore.edit { it.clear() }
+        context.secretsDataStore.edit { it.clear() }
         Unit
     }
 
     @AfterTest fun tearDown() = runBlocking {
         context.dataStore.edit { it.clear() }
+        context.secretsDataStore.edit { it.clear() }
         Unit
     }
 
@@ -129,7 +133,61 @@ class DataStorePetStoreTest {
         store.signOut()
         assertNull(store.token())
         assertNull(context.dataStore.data.first()[stringPreferencesKey("github_token")])
+        assertTrue(context.secretsDataStore.data.first().asMap().isEmpty())
         assertFalse(anyDatastoreFileContains(secret))
+    }
+
+    @Test fun unreadableEncryptedDataGivesNullAndKeepsPet() = runTest {
+        store.savePetProfile("octo", pet)
+        context.secretsDataStore.edit { prefs ->
+            prefs[KEY_ENCRYPTED_TOKEN] = "not-valid-base64!!!"
+        }
+        assertNull(DataStorePetStore(context).token())
+        assertEquals(pet, store.petProfile("octo"))
+
+        val bogusPayload = ByteArray(2 + 12 + 24) { it.toByte() }
+        bogusPayload[0] = 1
+        bogusPayload[1] = 12
+        context.secretsDataStore.edit { prefs ->
+            prefs[KEY_ENCRYPTED_TOKEN] = Base64.encodeToString(bogusPayload, Base64.NO_WRAP)
+        }
+        assertNull(DataStorePetStore(context).token())
+        assertEquals(pet, store.petProfile("octo"))
+    }
+
+    @Test fun failedEncryptionKeepsTokenInMemoryWithoutPlainText() = runTest {
+        val secret = "octopet_test_token_mem_only_005"
+        val failingVault = object : TokenCipher {
+            override fun encrypt(plaintext: String): String? = null
+            override fun decrypt(ciphertext: String): String? = null
+        }
+        val memStore = DataStorePetStore(context, failingVault)
+        memStore.saveCredentials("octo", secret)
+
+        assertEquals(secret, memStore.token())
+        assertFalse(anyDatastoreFileContains(secret), "failed encryption must never write plain text")
+        assertNull(DataStorePetStore(context).token(), "in-memory fallback does not persist across instances")
+
+        memStore.signOut()
+        assertNull(memStore.token())
+    }
+
+    @Test fun saveCredentialsSkipsReEncryptionWhenTokenUnchanged() = runTest {
+        val secret = "octopet_test_token_skip_enc_006"
+        var encryptCalls = 0
+        val real = TokenVault()
+        val countingVault = object : TokenCipher {
+            override fun encrypt(plaintext: String): String? {
+                encryptCalls++
+                return real.encrypt(plaintext)
+            }
+            override fun decrypt(ciphertext: String): String? = real.decrypt(ciphertext)
+        }
+        val countedStore = DataStorePetStore(context, countingVault)
+        countedStore.saveCredentials("", secret)
+        countedStore.saveCredentials("octo", secret)
+        assertEquals(1, encryptCalls)
+        assertEquals(secret, DataStorePetStore(context).token())
     }
 
     @Test fun tokenReadLatencyProbe() = runBlocking {
@@ -156,5 +214,7 @@ class DataStorePetStoreTest {
         )
         Log.i("OctopetPerf", line)
         println("OctopetPerf: $line")
+        // Trunk median in CI run 51900123640 was 0.038 ms; budget is < trunk + 50 ms.
+        assertTrue(medianMs < 50.038, "token() median ${medianMs}ms exceeded 50ms over trunk (0.038ms)")
     }
 }

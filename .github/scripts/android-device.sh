@@ -117,27 +117,36 @@ print(json.dumps(res, sort_keys=True))
 PY
 }
 
-# ── Launch probe (5 cold starts) ─────────────────────────────────────────────
-echo "=== Launch probe (5 cold starts) ==="
+# ── Launch probe (9 cold starts; trunk 5-sample spread was 56.8%, median 2267 ms) ─
+echo "=== Launch probe (9 cold starts) ==="
+TRUNK_LAUNCH_MEDIAN_MS=2267
 adb shell pm clear com.octopet.app >/dev/null
 : > "$out/launch-probe.txt"
-for i in 1 2 3 4 5; do
+for i in 1 2 3 4 5 6 7 8 9; do
   adb shell am force-stop com.octopet.app
   sleep 1
   start_out=$(adb shell am start -W -n com.octopet.app/.MainActivity)
   total_ms=$(printf '%s\n' "$start_out" | awk -F': ' '/TotalTime:/ {gsub(/\r/, "", $2); print $2}')
   echo "run=$i TotalTime=$total_ms" | tee -a "$out/launch-probe.txt"
 done
-python3 - "$out/launch-probe.txt" <<'PY' | tee -a "$out/launch-probe.txt"
+if ! python3 - "$out/launch-probe.txt" "$TRUNK_LAUNCH_MEDIAN_MS" <<'PY' | tee -a "$out/launch-probe.txt"
 import statistics, sys, pathlib
 vals = []
 for line in pathlib.Path(sys.argv[1]).read_text().splitlines():
     if "TotalTime=" in line:
         vals.append(int(line.split("TotalTime=")[1]))
+trunk_med = float(sys.argv[2])
+limit = trunk_med * 1.15
 med = statistics.median(vals)
 spread_pct = ((max(vals) - min(vals)) / med * 100.0) if med else 0.0
-print(f"launch_probe samples={len(vals)} min_ms={min(vals)} median_ms={med} max_ms={max(vals)} spread_pct={spread_pct:.1f}")
+print(f"launch_probe samples={len(vals)} min_ms={min(vals)} median_ms={med} max_ms={max(vals)} spread_pct={spread_pct:.1f} limit_ms={limit:.1f}")
+if med > limit:
+    print(f"LAUNCH_PROBE_ERROR: median {med}ms exceeded 15% over trunk ({trunk_med}ms, limit {limit:.1f}ms)")
+    sys.exit(1)
 PY
+then
+  fail "Launch probe exceeded 15% over trunk median (${TRUNK_LAUNCH_MEDIAN_MS} ms)"
+fi
 
 # ── Live A: updating from old version ────────────────────────────────────────
 echo "=== Live A: updating from old version ==="
@@ -242,7 +251,7 @@ PY
       echo "PASS: Live B octopet_secrets has no token entry"
     fi
   else
-    echo "Live B: octopet_secrets.preferences_pb not present (expected on trunk before fix)"
+    fail "Live B: octopet_secrets.preferences_pb not present after migration"
   fi
 fi
 
@@ -356,6 +365,22 @@ adb logcat -d -b crash > "$out/crash-after-tests.log" || true
 
 if [ "$test_rc" -ne 0 ]; then
   fail "connectedAndroidDeviceTest exited with $test_rc"
+fi
+
+if ! python3 - <<'PY'
+import pathlib, sys, xml.etree.ElementTree as ET
+xml_files = list(pathlib.Path("android/shared/build/outputs/androidTest-results").rglob("*.xml"))
+total = 0
+for f in xml_files:
+    root = ET.parse(f).getroot()
+    total += sum(1 for _ in root.iter("testcase"))
+print(f"device_tests_executed={total}")
+if total == 0:
+    print("ERROR: 0 device tests executed")
+    sys.exit(1)
+PY
+then
+  fail "connectedAndroidDeviceTest ran 0 tests"
 fi
 
 echo "=== Summary: failures=$failures ==="
