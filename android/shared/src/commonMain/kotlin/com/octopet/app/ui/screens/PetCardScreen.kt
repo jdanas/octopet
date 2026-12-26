@@ -13,9 +13,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
@@ -24,6 +25,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.octopet.app.ImageSharer
@@ -39,7 +41,11 @@ import com.octopet.app.ui.creature.variantFor
 import com.octopet.app.ui.theme.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 import kotlin.random.Random
+
+/** In pixels, so that the picture is sharp whatever screen it was made on. */
+internal const val PICTURE_WIDTH = 1080
 
 /** Shows the pet card, and shares a picture of it. */
 @Composable
@@ -89,8 +95,11 @@ internal fun PetCardScreen(
                     .clip(shape)
                     .border(1.dp, PaperLine, shape)
                     .drawWithContent {
-                        picture.record { this@drawWithContent.drawContent() }
-                        drawLayer(picture)
+                        val zoom = PICTURE_WIDTH / size.width
+                        picture.record(size = IntSize(PICTURE_WIDTH, (size.height * zoom).roundToInt())) {
+                            scale(zoom, pivot = Offset.Zero) { this@drawWithContent.drawContent() }
+                        }
+                        drawContent()
                     },
             ) {
                 // Large text settings would push things off the card, and it looks the same to everyone it is sent to.

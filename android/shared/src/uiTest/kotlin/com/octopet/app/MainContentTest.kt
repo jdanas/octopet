@@ -31,6 +31,7 @@ import com.octopet.app.data.PetStage
 import com.octopet.app.data.ScoredCommit
 import com.octopet.app.data.XpProgress
 import com.octopet.app.ui.creature.PetAnimator
+import com.octopet.app.ui.screens.PICTURE_WIDTH
 import com.octopet.app.ui.theme.OctopetTheme
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -172,7 +173,7 @@ class MainContentTest {
             shared.isNotEmpty()
         }
         val picture = shared.first().readable()
-        assertTrue(picture.width >= 320 && picture.height > picture.width, "${picture.width} x ${picture.height}")
+        assertTrue(picture.width == PICTURE_WIDTH && picture.height > picture.width, "${picture.width} x ${picture.height}")
         // Not blank: the top is the pet's belly color, and the pet itself is in the middle.
         val pixels = picture.toPixelMap()
         assertEquals(1f, pixels[0, 0].alpha)
