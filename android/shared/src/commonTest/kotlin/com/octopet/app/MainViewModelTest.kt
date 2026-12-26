@@ -13,14 +13,18 @@ import kotlin.test.*
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TestTimeSource
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
 
 class MainViewModelTest {
 
@@ -205,6 +209,33 @@ class MainViewModelTest {
         vm.refresh()
         assertTrue(vm.until { it.error != null }.accessEnded)
         assertEquals(setOf("octo"), store.pets.keys)
+    }
+
+    @Test fun signingOutWhileLoadIsSavingLeavesNoToken() = onMain {
+        val saveEntered = CompletableDeferred<Unit>()
+        val releaseSave = CompletableDeferred<Unit>()
+        val saveFinished = CompletableDeferred<Unit>()
+        val slowStore = object : PetStore by FakeStore() {
+            var savedToken: String? = "t"
+            override suspend fun token() = savedToken
+            override suspend fun saveCredentials(username: String, token: String) {
+                saveEntered.complete(Unit)
+                withContext(NonCancellable) {
+                    releaseSave.await()
+                    savedToken = token
+                    saveFinished.complete(Unit)
+                }
+            }
+            override suspend fun signOut() { savedToken = null }
+        }
+        val vm = MainViewModel(slowStore, http, clock)
+        withTimeout(5.seconds) { saveEntered.await() }
+        vm.signOut()
+        repeat(5) { yield() }
+        releaseSave.complete(Unit)
+        withTimeout(5.seconds) { saveFinished.await() }
+        vm.until { !it.onboarded }
+        assertNull(slowStore.token())
     }
 }
 
