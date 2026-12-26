@@ -6,6 +6,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -114,7 +115,8 @@ internal fun MainContent(
     onXpGainShown: () -> Unit = {},
     onCelebrationShown: () -> Unit = {},
 ) {
-    var activeTab by remember { mutableStateOf(Tab.HOME) }
+    var activeTabName by rememberSaveable { mutableStateOf(Tab.HOME.name) }
+    val activeTab = Tab.entries.firstOrNull { it.name == activeTabName } ?: Tab.HOME
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(state.refreshError) {
         if (state.refreshError != null) {
@@ -127,7 +129,7 @@ internal fun MainContent(
         containerColor = Paper,
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
-            OctopetTabBar(activeTab = activeTab, onTabSelected = { activeTab = it })
+            OctopetTabBar(activeTab = activeTab, onTabSelected = { activeTabName = it.name })
         },
     ) { innerPadding ->
         PullToRefreshBox(
