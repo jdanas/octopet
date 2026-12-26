@@ -1,5 +1,6 @@
 package com.octopet.app
 
+import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -7,7 +8,9 @@ import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -20,15 +23,18 @@ import com.octopet.app.ui.theme.*
 
 enum class Tab { HOME, GOALS, BADGES, PROFILE }
 
+/** Screens that cover the tabs. */
+private enum class Cover { HATCHING, CARD }
+
 @Composable
-fun OctopetApp(store: PetStore) {
+fun OctopetApp(store: PetStore, sharer: ImageSharer) {
     OctopetTheme {
-        OctopetApp(viewModel { MainViewModel(store) })
+        OctopetApp(viewModel { MainViewModel(store) }, sharer)
     }
 }
 
 @Composable
-private fun OctopetApp(vm: MainViewModel) {
+private fun OctopetApp(vm: MainViewModel, sharer: ImageSharer) {
     val state by vm.state.collectAsState()
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.onResume() }
 
@@ -50,6 +56,8 @@ private fun OctopetApp(vm: MainViewModel) {
             onGoalsChange = vm::setGoals,
             onXpGainShown = vm::xpGainShown,
             onCelebrationShown = vm::celebrationShown,
+            onHatchingShown = vm::hatchingShown,
+            sharer = sharer,
         )
     }
 }
@@ -59,7 +67,7 @@ private fun LoadingScreen() {
     Box(Modifier.fillMaxSize().background(Paper), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
             CircularProgressIndicator(color = Ink, strokeWidth = 2.dp)
-            Text("Hatching your pet…", color = InkMuted, fontSize = 14.sp)
+            Text("Waking your pet…", color = InkMuted, fontSize = 14.sp)
         }
     }
 }
@@ -102,7 +110,7 @@ internal fun ErrorScreen(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 internal fun MainContent(
     state: UiState,
@@ -113,6 +121,8 @@ internal fun MainContent(
     onGoalsChange: (List<Goal>) -> Unit = {},
     onXpGainShown: () -> Unit = {},
     onCelebrationShown: () -> Unit = {},
+    onHatchingShown: () -> Unit = {},
+    sharer: ImageSharer = ImageSharer {},
 ) {
     var activeTab by remember { mutableStateOf(Tab.HOME) }
     val snackbar = remember { SnackbarHostState() }
@@ -123,11 +133,59 @@ internal fun MainContent(
         }
     }
 
+    val user = state.user ?: MockData.user
+    var opened by remember { mutableStateOf<Cover?>(null) }
+    // The tabs aren't there while the egg hatches, so nothing on Home plays unseen behind it.
+    val cover = if (state.celebration?.hatched == true) Cover.HATCHING else opened
+    fun leaveHatching(next: Cover?) {
+        opened = next
+        onHatchingShown()
+    }
+    BackHandler(enabled = cover != null && cover == opened) { opened = null }
+    Crossfade(cover) { shown ->
+        when (shown) {
+            Cover.HATCHING -> HatchScreen(
+                state = state.appState,
+                onShowCard = { leaveHatching(Cover.CARD) },
+                onDone = { leaveHatching(null) },
+            )
+            Cover.CARD -> PetCardScreen(
+                state = state.appState,
+                user = user,
+                level = state.xp?.level,
+                sharer = sharer,
+                onClose = { opened = null },
+            )
+            null -> Tabs(
+                state, user, snackbar, activeTab, { activeTab = it },
+                onRetryBadges, onSignOut, onRefresh, onGoalsChange, onXpGainShown, onCelebrationShown,
+                onOpen = { opened = it },
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun Tabs(
+    state: UiState,
+    user: User,
+    snackbar: SnackbarHostState,
+    activeTab: Tab,
+    onTabSelected: (Tab) -> Unit,
+    onRetryBadges: () -> Unit,
+    onSignOut: () -> Unit,
+    onRefresh: () -> Unit,
+    onGoalsChange: (List<Goal>) -> Unit,
+    onXpGainShown: () -> Unit,
+    onCelebrationShown: () -> Unit,
+    onOpen: (Cover) -> Unit,
+) {
     Scaffold(
         containerColor = Paper,
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
-            OctopetTabBar(activeTab = activeTab, onTabSelected = { activeTab = it })
+            OctopetTabBar(activeTab, onTabSelected)
         },
     ) { innerPadding ->
         PullToRefreshBox(
@@ -139,7 +197,7 @@ internal fun MainContent(
                 Tab.HOME    -> HomeScreen(
                     state = state.appState,
                     grid = state.grid,
-                    user = state.user ?: com.octopet.app.data.MockData.user,
+                    user = user,
                     activity = state.activity,
                     xpCard = {
                         XpCard(state.xp, state.xpGain, state.xpFailed, onXpGainShown, Modifier.padding(horizontal = 16.dp))
@@ -147,6 +205,7 @@ internal fun MainContent(
                     celebration = state.celebration,
                     onCelebrationShown = onCelebrationShown,
                     levelUp = state.xpGain?.newLevel,
+                    onShowCard = { onOpen(Cover.CARD) },
                 )
                 Tab.GOALS   -> GoalsScreen(state.goals, state.appState.stats, onGoalsChange)
                 Tab.BADGES  -> BadgesScreen(state = state.badges, onRetry = onRetryBadges)
@@ -154,8 +213,10 @@ internal fun MainContent(
                     state = state.appState,
                     badges = state.badges,
                     grid = state.grid,
-                    user = state.user ?: com.octopet.app.data.MockData.user,
+                    user = user,
                     onSignOut = onSignOut,
+                    onShowCard = { onOpen(Cover.CARD) },
+                    onReplayHatching = { onOpen(Cover.HATCHING) },
                 )
             }
         }

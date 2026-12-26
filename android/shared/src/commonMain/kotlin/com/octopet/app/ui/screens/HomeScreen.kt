@@ -8,8 +8,10 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -22,6 +24,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -50,6 +53,7 @@ fun HomeScreen(
     celebration: Celebration? = null,
     onCelebrationShown: () -> Unit = {},
     levelUp: Int? = null,
+    onShowCard: () -> Unit = {},
 ) {
     val stageIdx = PetStage.entries.indexOf(state.stage)
     val nextStage = PetStage.entries.getOrNull(stageIdx + 1)
@@ -164,7 +168,25 @@ fun HomeScreen(
                     .padding(20.dp),
             ) {
                 Column {
-                    StageBadge(stage = state.stage.label, stageIndex = stageIdx)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        StageBadge(stage = state.stage.label, stageIndex = stageIdx)
+                        Text(
+                            text = "Pet card",
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(Color.White)
+                                .border(1.dp, PaperLine, CircleShape)
+                                .clickable(role = Role.Button, onClick = onShowCard)
+                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                            color = Ink,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
 
                     Box(
                         modifier = Modifier
@@ -438,6 +460,7 @@ private fun PetReaction.line(name: String): String = when (this) {
     PetReaction.WAKE     -> "I'm up! I'm up!"
     PetReaction.EGG_ROCK -> "Something moved in there!"
     PetReaction.EGG_HOP  -> "It knocked back!"
+    PetReaction.EGG_CRACK -> "Crack!"
     PetReaction.MUNCH    -> "Yum!"
     PetReaction.CHEER    -> "We did it!"
 }
