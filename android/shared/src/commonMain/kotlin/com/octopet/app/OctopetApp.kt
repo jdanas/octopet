@@ -7,6 +7,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -124,7 +125,8 @@ internal fun MainContent(
     onHatchingShown: () -> Unit = {},
     sharer: ImageSharer = ImageSharer {},
 ) {
-    var activeTab by remember { mutableStateOf(Tab.HOME) }
+    var activeTabName by rememberSaveable { mutableStateOf(Tab.HOME.name) }
+    val activeTab = Tab.entries.firstOrNull { it.name == activeTabName } ?: Tab.HOME
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(state.refreshError) {
         if (state.refreshError != null) {
@@ -134,14 +136,15 @@ internal fun MainContent(
     }
 
     val user = state.user ?: MockData.user
-    var opened by remember { mutableStateOf<Cover?>(null) }
+    var openedName by rememberSaveable { mutableStateOf<String?>(null) }
+    val opened = Cover.entries.firstOrNull { it.name == openedName }
     // The tabs aren't there while the egg hatches, so nothing on Home plays unseen behind it.
     val cover = if (state.celebration?.hatched == true) Cover.HATCHING else opened
     fun leaveHatching(next: Cover?) {
-        opened = next
+        openedName = next?.name
         onHatchingShown()
     }
-    BackHandler(enabled = cover != null && cover == opened) { opened = null }
+    BackHandler(enabled = cover != null && cover == opened) { openedName = null }
     Crossfade(cover) { shown ->
         when (shown) {
             Cover.HATCHING -> HatchScreen(
@@ -154,12 +157,12 @@ internal fun MainContent(
                 user = user,
                 level = state.xp?.level,
                 sharer = sharer,
-                onClose = { opened = null },
+                onClose = { openedName = null },
             )
             null -> Tabs(
-                state, user, snackbar, activeTab, { activeTab = it },
+                state, user, snackbar, activeTab, { activeTabName = it.name },
                 onRetryBadges, onSignOut, onRefresh, onGoalsChange, onXpGainShown, onCelebrationShown,
-                onOpen = { opened = it },
+                onOpen = { openedName = it.name },
             )
         }
     }

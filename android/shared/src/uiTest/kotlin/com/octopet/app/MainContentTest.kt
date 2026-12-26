@@ -2,23 +2,30 @@
 
 package com.octopet.app
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.v2.runComposeUiTest
+import androidx.compose.ui.unit.dp
 import com.octopet.app.data.AppState
 import com.octopet.app.data.BadgesState
 import com.octopet.app.data.Badge
@@ -31,6 +38,8 @@ import com.octopet.app.data.PetStage
 import com.octopet.app.data.ScoredCommit
 import com.octopet.app.data.XpProgress
 import com.octopet.app.ui.creature.PetAnimator
+import com.octopet.app.ui.screens.OnboardingScreen
+import com.octopet.app.ui.screens.HatchScreen
 import com.octopet.app.ui.screens.PICTURE_WIDTH
 import com.octopet.app.ui.theme.OctopetTheme
 import kotlin.test.Test
@@ -139,6 +148,18 @@ class MainContentTest {
     }
 
     @Test
+    fun hatchingFitsALandscapeScreen() = runComposeUiTest {
+        mainClock.autoAdvance = false
+        val state = AppState(stage = PetStage.SPROUT)
+        setContent {
+            OctopetTheme { Box(Modifier.size(640.dp, 320.dp)) { HatchScreen(state, onShowCard = {}, onDone = {}) } }
+        }
+        mainClock.advanceTimeBy(14_000)
+        onNodeWithText("It hatched!").assertIsDisplayed()
+        assertTrue(onNodeWithText("Go to Home").getUnclippedBoundsInRoot().bottom <= 320.dp)
+    }
+
+    @Test
     fun theEggOpensWithoutBeingTouched() = runComposeUiTest {
         mainClock.autoAdvance = false
         val state = UiState(
@@ -223,5 +244,41 @@ class MainContentTest {
         onNodeWithText("Sign out").performClick()
         mainClock.advanceTimeBy(500)
         assertEquals(1, signOuts)
+    }
+
+    @Test
+    fun onboardingCopyCodeButtonIsFullyDisplayedAt360x640() = runComposeUiTest {
+        mainClock.autoAdvance = false
+        val state = UiState(
+            onboarded = false,
+            oauthStep = OAuthStep.AWAITING_AUTH,
+            userCode = "ABCD-1234",
+            verificationUri = "https://github.com/login/device",
+        )
+        setContent {
+            OctopetTheme {
+                Box(Modifier.testTag("viewport").size(width = 360.dp, height = 640.dp)) {
+                    OnboardingScreen(uiState = state, onStartOAuth = {})
+                }
+            }
+        }
+
+        mainClock.advanceTimeBy(500)
+        onNodeWithText("Skip intro").performClick()
+        mainClock.advanceTimeBy(500)
+
+        val viewport = onNodeWithTag("viewport").getUnclippedBoundsInRoot()
+        val button = onNodeWithText("Copy code and open GitHub ↗")
+        button.assertIsDisplayed()
+        val buttonBounds = button.getUnclippedBoundsInRoot()
+        val buttonHeight = buttonBounds.bottom - buttonBounds.top
+        assertTrue(
+            buttonBounds.top >= viewport.top && buttonBounds.bottom <= viewport.bottom,
+            "Expected button $buttonBounds to fit inside viewport $viewport",
+        )
+        assertTrue(
+            buttonHeight >= 48.dp,
+            "Expected full button height (>= 48.dp), got $buttonHeight ($buttonBounds in $viewport)",
+        )
     }
 }
