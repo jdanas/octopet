@@ -319,6 +319,133 @@ adb unroot >/dev/null 2>&1 || true
 adb wait-for-device
 adb shell pm clear com.octopet.app >/dev/null || true
 
+# ── Live D: onboarding survives rotation to landscape ────────────────────────
+echo "=== Live D: onboarding rotation to landscape ==="
+adb shell settings put system accelerometer_rotation 0 || true
+adb shell settings put system user_rotation 0 || true
+adb shell wm user-rotation lock 0 >/dev/null 2>&1 || true
+adb shell am force-stop com.octopet.app || true
+adb shell pm clear com.octopet.app >/dev/null
+adb shell am start -W -n com.octopet.app/.MainActivity >/dev/null
+
+if ! wait_for_ui_text "Skip intro" "$out/live-d-portrait-ui.xml" 15; then
+  adb exec-out screencap -p > "$out/live-d-portrait.png" || true
+  fail "Live D: initial onboarding screen did not show 'Skip intro'"
+else
+  adb exec-out screencap -p > "$out/live-d-portrait.png" || true
+  skip_coords=$(python3 - "$out/live-d-portrait-ui.xml" <<'PY' || true
+import re, sys, xml.etree.ElementTree as ET
+tree = ET.parse(sys.argv[1])
+for node in tree.iter("node"):
+    if node.attrib.get("text") == "Skip intro":
+        m = re.match(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", node.attrib.get("bounds", ""))
+        if m:
+            x1, y1, x2, y2 = map(int, m.groups())
+            print(f"{(x1+x2)//2} {(y1+y2)//2}")
+            sys.exit(0)
+sys.exit(1)
+PY
+)
+  if [ -z "$skip_coords" ]; then
+    fail "Live D: could not locate 'Skip intro' button in portrait UI dump"
+  else
+    # shellcheck disable=SC2086
+    adb shell input tap $skip_coords
+    if ! wait_for_ui_text "Connect with GitHub" "$out/live-d-before-rotate-ui.xml" 10; then
+      adb exec-out screencap -p > "$out/live-d-before-rotate.png" || true
+      fail "Live D: tapping 'Skip intro' did not reach 'Connect with GitHub'"
+    else
+      adb exec-out screencap -p > "$out/live-d-before-rotate.png" || true
+      adb shell settings put system accelerometer_rotation 0 || true
+      adb shell settings put system user_rotation 1 || true
+      adb shell wm user-rotation lock 1 >/dev/null 2>&1 || true
+
+      rotated=0
+      for _ in $(seq 1 15); do
+        sleep 1
+        adb shell uiautomator dump /sdcard/Download/ui-dump.xml >/dev/null 2>&1 || true
+        adb exec-out cat /sdcard/Download/ui-dump.xml > "$out/live-d-landscape-ui.xml" 2>/dev/null || true
+        if grep -q 'rotation="1"' "$out/live-d-landscape-ui.xml" 2>/dev/null; then
+          rotated=1
+          break
+        fi
+      done
+      sleep 1
+      adb shell uiautomator dump /sdcard/Download/ui-dump.xml >/dev/null 2>&1 || true
+      adb exec-out cat /sdcard/Download/ui-dump.xml > "$out/live-d-landscape-ui.xml" 2>/dev/null || true
+      adb exec-out screencap -p > "$out/live-d-landscape.png" || true
+
+      if [ "$rotated" -ne 1 ]; then
+        fail "Live D: emulator did not rotate to landscape (rotation=1)"
+      elif ! python3 - "$out/live-d-landscape-ui.xml" <<'PY' | tee "$out/live-d-check.txt"
+import re, sys, xml.etree.ElementTree as ET
+
+tree = ET.parse(sys.argv[1])
+root = tree.getroot()
+rotation = root.attrib.get("rotation", "")
+print(f"rotation={rotation}")
+
+screen_w = screen_h = 0
+for node in root.iter("node"):
+    m = re.match(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", node.attrib.get("bounds", ""))
+    if m:
+        x1, y1, x2, y2 = map(int, m.groups())
+        screen_w = max(screen_w, x2)
+        screen_h = max(screen_h, y2)
+print(f"screen={screen_w}x{screen_h}")
+
+texts = {}
+for node in root.iter("node"):
+    raw = node.attrib.get("text", "")
+    if not raw:
+        continue
+    norm = " ".join(raw.split())
+    bounds = node.attrib.get("bounds", "")
+    print(f"text={norm!r} bounds={bounds}")
+    m = re.match(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", bounds)
+    if m:
+        texts[norm] = tuple(map(int, m.groups()))
+
+errors = []
+if rotation != "1":
+    errors.append(f"expected rotation='1', got {rotation!r}")
+
+for required in ("Connect GitHub", "Connect with GitHub"):
+    b = texts.get(required)
+    if b is None:
+        errors.append(f"missing {required!r}")
+    else:
+        x1, y1, x2, y2 = b
+        if not (0 <= x1 < x2 <= screen_w and 0 <= y1 < y2 <= screen_h):
+            errors.append(f"{required!r} clipped or off-screen: {b} in {screen_w}x{screen_h}")
+
+if errors:
+    for e in errors:
+        print(f"LIVE_D_ERROR: {e}")
+    sys.exit(1)
+print("PASS: Live D landscape shows both 'Connect GitHub' and 'Connect with GitHub'")
+PY
+      then
+        fail "Live D: landscape onboarding check failed (see live-d-check.txt)"
+      fi
+    fi
+  fi
+fi
+
+# Restore portrait orientation before instrumented tests and launch probe.
+adb shell wm user-rotation lock 0 >/dev/null 2>&1 || true
+adb shell settings put system user_rotation 0 || true
+adb shell wm user-rotation free >/dev/null 2>&1 || true
+adb shell settings put system accelerometer_rotation 1 || true
+for _ in $(seq 1 10); do
+  sleep 1
+  adb shell uiautomator dump /sdcard/Download/ui-dump.xml >/dev/null 2>&1 || true
+  if adb exec-out cat /sdcard/Download/ui-dump.xml 2>/dev/null | grep -q 'rotation="0"'; then
+    break
+  fi
+done
+adb shell pm clear com.octopet.app >/dev/null || true
+
 # ── Instrumented device tests ────────────────────────────────────────────────
 echo "=== Running connectedAndroidDeviceTest ==="
 adb logcat -c || true
