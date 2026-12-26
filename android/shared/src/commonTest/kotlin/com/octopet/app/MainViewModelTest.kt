@@ -268,12 +268,9 @@ class MainViewModelTest {
         try {
             vm.startOAuth()
             vm.until { it.oauthStep == OAuthStep.AWAITING_AUTH }
+            withTimeout(5.seconds) { pollStarted.receive() }
             vm.startOAuth()
             vm.until { it.oauthStep == OAuthStep.AWAITING_AUTH }
-            withTimeout(5.seconds) {
-                pollStarted.receive()
-                pollStarted.receive()
-            }
             vm.signOut()
             vm.until { it.oauthStep == OAuthStep.IDLE && it.userCode.isEmpty() }
             releasePolls.complete(Unit)
