@@ -31,9 +31,18 @@ class GitHubTest {
             }
         })
 
-        val result = fetchGitHubData("token", http, today = LocalDate(2026, 3, 4)) { LocalDate(2026, 3, 3) }
+        var seenLogin: String? = null
+        var seenAccountId: Long? = null
+        val result = fetchGitHubData("token", http, today = LocalDate(2026, 3, 4)) { login, accountId ->
+            seenLogin = login
+            seenAccountId = accountId
+            LocalDate(2026, 3, 3)
+        }
 
         val data = assertIs<ApiResult.Success<GitHubData>>(result).data
+        assertEquals("octo", seenLogin)
+        assertEquals(101L, seenAccountId)
+        assertEquals(101L, data.accountId)
         assertEquals("octo", data.displayName, "falls back to the login when the name is null")
         assertEquals("Mar 2023", data.joinedAt)
         assertEquals(listOf(listOf(5, 0), listOf(2, 3)), data.grid)
@@ -78,7 +87,7 @@ class GitHubTest {
                 }
             })
         })
-        val result = fetchGitHubData("token", http, today = LocalDate(2026, 3, 4)) { LocalDate(2024, 2, 1) }
+        val result = fetchGitHubData("token", http, today = LocalDate(2026, 3, 4)) { _, _ -> LocalDate(2024, 2, 1) }
         assertEquals(listOf("y2024", "y2025"), asked)
         assertEquals(50, assertIs<ApiResult.Success<GitHubData>>(result).data.petContributions)
     }
@@ -86,7 +95,7 @@ class GitHubTest {
     @Test
     fun reportsGraphQlErrors() = runTest {
         val http = HttpClient(MockEngine { respond("""{"errors":[{"message":"Bad query"}]}""") })
-        val result = fetchGitHubData("token", http) { LocalDate(2026, 3, 3) }
+        val result = fetchGitHubData("token", http) { _, _ -> LocalDate(2026, 3, 3) }
         assertEquals("Bad query", assertIs<ApiResult.Error>(result).message)
     }
 
@@ -116,7 +125,7 @@ class GitHubTest {
 }
 
 private const val CONTRIBUTIONS = """
-{"data":{"viewer":{"name":null,"login":"octo","createdAt":"2023-03-09T10:00:00Z","contributionsCollection":{
+{"data":{"viewer":{"databaseId":101,"name":null,"login":"octo","createdAt":"2023-03-09T10:00:00Z","contributionsCollection":{
   "totalCommitContributions":7,"totalPullRequestContributions":2,"totalIssueContributions":1,"restrictedContributionsCount":0,
   "contributionCalendar":{"totalContributions":10,"weeks":[
     {"contributionDays":[{"contributionCount":5,"date":"2026-03-01"},{"contributionCount":0,"date":"2026-03-02"}]},

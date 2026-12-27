@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalDate
 import kotlin.random.Random
 import kotlin.time.Duration.Companion.minutes
@@ -300,7 +301,19 @@ class MainViewModel(
     private suspend fun load(token: String, keepOnError: Boolean = false, quiet: Boolean = false) {
         lateinit var profile: PetProfile
         var newPet = false
-        val fetched = fetchGitHubData(token, http, today = currentDate()) { login ->
+        val fetched = fetchGitHubData(token, http, today = currentDate()) { login, accountId ->
+            if (accountId != null) {
+                val priorUser = _state.value.user?.username
+                if (priorUser != null && priorUser != login) {
+                    withContext(Dispatchers.Main) {
+                        badgesJob?.cancelAndJoin()
+                        xpJob?.cancelAndJoin()
+                        badgesGrid = null
+                        xpGrid = null
+                    }
+                }
+                store.saveAccount(accountId, login)
+            }
             newPet = store.petProfile(login) == null
             profile = ensurePetProfile(login)
             profile.signupDate
