@@ -37,6 +37,7 @@ import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 
 // Uses the engine each platform puts on the classpath: OkHttp on Android, URLSession on iOS.
@@ -46,6 +47,7 @@ val client = HttpClient()
 private val QUERY = """
     query(${"$"}from: DateTime!, ${"$"}to: DateTime!, ${"$"}monthFrom: DateTime!, ${"$"}monthTo: DateTime!) {
       viewer {
+        databaseId
         name
         login
         createdAt
@@ -206,15 +208,17 @@ suspend fun fetchGitHubData(
             fun countLastDays(days: Int) = (0 until days).sumOf { dayMap[today.minus(it, DateTimeUnit.DAY)] ?: 0 }
 
             val loginName = user.string("login")
+            val accountId = user.longOrNull("databaseId")?.takeIf { it > 0L }
 
             // The pet keeps everything since sign-up, which can reach back past the 12-month window.
-            val signedUp = signupDate(loginName, null)
+            val signedUp = signupDate(loginName, accountId)
             val petDays  = if (signedUp < windowStart) {
                 fetchDays(token, (signedUp.year..windowStart.year).toList(), http) + dayMap
             } else dayMap
 
             ApiResult.Success(
                 GitHubData(
+                    accountId          = accountId,
                     username           = loginName,
                     displayName        = user.stringOrNull("name")?.ifBlank { null } ?: loginName,
                     joinedAt           = LocalDate.Formats.ISO.parseOrNull(user.string("createdAt").take(10))
@@ -365,3 +369,5 @@ internal fun JsonObject.objOrNull(key: String): JsonObject? = get(key) as? JsonO
 internal fun JsonObject.primitive(key: String): JsonPrimitive = getValue(key).jsonPrimitive
 internal fun JsonObject.string(key: String): String = primitive(key).content
 internal fun JsonObject.stringOrNull(key: String): String? = (get(key) as? JsonPrimitive)?.contentOrNull
+internal fun JsonObject.longOrNull(key: String): Long? =
+    (get(key) as? JsonPrimitive)?.takeIf { !it.isString }?.longOrNull

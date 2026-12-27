@@ -14,7 +14,7 @@ interface PetStore {
      * Remembers [accountId] for [username]. If that ID was saved under another username, moves the
      * pet, goals, XP, celebrations and snapshot to [username] and deletes the old username's copies.
      */
-    suspend fun saveAccount(accountId: Long, username: String) {}
+    suspend fun saveAccount(accountId: Long, username: String)
 
     suspend fun savePetProfile(username: String, profile: PetProfile)
 

@@ -345,6 +345,7 @@ class MainContentTest {
             override suspend fun token() = "octopet_test_token_offline"
             override suspend fun petProfile(username: String) = PetProfile(LocalDate(2026, 3, 4), variantSeed = 42L)
             override suspend fun saveCredentials(username: String, token: String) {}
+            override suspend fun saveAccount(accountId: Long, username: String) {}
             override suspend fun savePetProfile(username: String, profile: PetProfile) {}
             override suspend fun goals(username: String) = null
             override suspend fun saveGoals(username: String, goals: List<Goal>) {}
