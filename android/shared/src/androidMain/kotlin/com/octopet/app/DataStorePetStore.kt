@@ -12,10 +12,12 @@ import com.octopet.app.data.Goal
 import com.octopet.app.data.PetProfile
 import com.octopet.app.data.PetStore
 import com.octopet.app.data.Seen
+import com.octopet.app.data.Snapshot
 import com.octopet.app.data.XpLedger
 import com.octopet.app.data.decodeGoals
 import com.octopet.app.data.decodeLedger
 import com.octopet.app.data.decodeSeen
+import com.octopet.app.data.decodeSnapshot
 import com.octopet.app.data.encode
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
@@ -27,6 +29,7 @@ internal val Context.secretsDataStore: DataStore<Preferences> by preferencesData
 
 private val KEY_USERNAME         = stringPreferencesKey("github_username")
 private val KEY_LEGACY_TOKEN     = stringPreferencesKey("github_token")
+private val KEY_SNAPSHOT         = stringPreferencesKey("pet_snapshot")
 internal val KEY_ENCRYPTED_TOKEN = stringPreferencesKey("github_token_enc")
 
 private fun goalsKey(username: String)     = stringPreferencesKey("goals/$username")
@@ -131,6 +134,13 @@ class DataStorePetStore internal constructor(
         context.dataStore.edit { it[seenKey(username)] = seen.encode() }
     }
 
+    override suspend fun snapshot(): Snapshot? =
+        context.dataStore.data.first()[KEY_SNAPSHOT]?.let(::decodeSnapshot)
+
+    override suspend fun saveSnapshot(snapshot: Snapshot) {
+        context.dataStore.edit { it[KEY_SNAPSHOT] = snapshot.encode() }
+    }
+
     override suspend fun signOut() {
         tokenLock.withLock {
             inMemoryToken = null
@@ -140,6 +150,7 @@ class DataStorePetStore internal constructor(
                 prefs[KEY_USERNAME]?.ifEmpty { null }?.let { prefs.assignOldPet(it) }
                 prefs.remove(KEY_USERNAME)
                 prefs.remove(KEY_LEGACY_TOKEN)
+                prefs.remove(KEY_SNAPSHOT)
             }
         }
     }

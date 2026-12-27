@@ -49,6 +49,7 @@ fun HomeScreen(
     grid: List<List<Int>>,
     user: User = MockData.user,
     activity: List<ActivityItem>,
+    freshness: DataFreshness = DataFreshness.Live,
     xpCard: @Composable () -> Unit = {},
     celebration: Celebration? = null,
     onCelebrationShown: () -> Unit = {},
@@ -152,6 +153,26 @@ fun HomeScreen(
                         fontSize = 22.sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = (-0.5).sp,
+                    )
+                }
+            }
+
+            if (freshness is DataFreshness.Cached && freshness.offline) {
+                Row(
+                    modifier = Modifier
+                        .padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(ButterSoft)
+                        .border(1.dp, PaperLine, RoundedCornerShape(14.dp))
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = offlineMessage(freshness.savedOn),
+                        color = InkSoft,
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp,
                     )
                 }
             }
@@ -370,8 +391,17 @@ fun HomeScreen(
                 )
                 Spacer(Modifier.height(10.dp))
                 if (activity.isEmpty()) {
+                    val emptyText = when (freshness) {
+                        DataFreshness.Live ->
+                            "Nothing here yet. Push a commit or open a pull request, and it will show up here."
+                        is DataFreshness.Cached -> if (freshness.offline) {
+                            "Couldn't reach GitHub to load recent activity."
+                        } else {
+                            "Checking GitHub…"
+                        }
+                    }
                     Text(
-                        "Nothing here yet. Push a commit or open a pull request, and it will show up here.",
+                        emptyText,
                         color = InkMuted,
                         fontSize = 13.sp,
                         lineHeight = 19.sp,

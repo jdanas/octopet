@@ -9,13 +9,11 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.datastore.preferences.core.edit
-import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.lifecycle.viewModelScope
 import androidx.test.platform.app.InstrumentationRegistry
 import com.octopet.app.data.PetProfile
 import com.octopet.app.data.Snapshot
 import com.octopet.app.data.Stats
-import com.octopet.app.data.encode
 import com.octopet.app.data.today
 import com.octopet.app.ui.theme.OctopetTheme
 import io.ktor.client.HttpClient
@@ -78,10 +76,6 @@ class SavedPetPerfTest {
             seedStore.saveCredentials("octo", "octopet_test_token_perf_saved_pet")
             seedStore.savePetProfile("octo", PetProfile(LocalDate(2026, 3, 4), variantSeed = 42L))
             seedStore.saveSnapshot(snap)
-            // Also persist the snapshot key directly so trunk runs have the exact same on-disk state.
-            context.dataStore.edit { prefs ->
-                prefs[stringPreferencesKey("pet_snapshot")] = snap.encode()
-            }
         }
 
         val slowHttp = HttpClient(MockEngine { request ->

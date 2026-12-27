@@ -75,8 +75,12 @@ class MainViewModel(
     init {
         // Auto-login if token already saved
         loadJob = viewModelScope.launch {
-            val token = store.token()
-            if (token != null) {
+            val token = store.token() ?: return@launch
+            val saved = store.snapshot()
+            if (saved != null) {
+                restoreSnapshot(saved)
+                load(token, keepOnError = true, quiet = true)
+            } else {
                 _state.value = _state.value.copy(onboarded = true, isLoading = true)
                 load(token)
             }
@@ -141,7 +145,13 @@ class MainViewModel(
     fun refresh() {
         badgesGrid = null
         xpGrid = null
-        _state.update { it.copy(isRefreshing = true, refreshError = null) }
+        _state.update {
+            it.copy(
+                isRefreshing = true,
+                refreshError = null,
+                freshness = (it.freshness as? DataFreshness.Cached)?.copy(offline = false) ?: it.freshness,
+            )
+        }
         // A load that is already running clears isRefreshing when it ends.
         if (loadJob?.isActive == true) return
         loadJob = viewModelScope.launch { reload(quiet = false) }
@@ -149,8 +159,10 @@ class MainViewModel(
 
     /** The app came back to the front, maybe days later. */
     fun onResume() {
-        val stale = (lastLoad ?: return).elapsedNow() >= STALE_AFTER
-        if (!stale || loadJob?.isActive == true) return
+        if (loadJob?.isActive == true) return
+        val stale = lastLoad?.let { it.elapsedNow() >= STALE_AFTER }
+            ?: (_state.value.freshness is DataFreshness.Cached)
+        if (!stale) return
         loadJob = viewModelScope.launch { reload(quiet = true) }
     }
 
@@ -229,11 +241,40 @@ class MainViewModel(
     private suspend fun ensurePetProfile(username: String): PetProfile {
         store.petProfile(username)?.let { return it }
         val fresh = PetProfile(
-            signupDate  = today(),
+            signupDate  = currentDate(),
             variantSeed = Random.nextLong(),
         )
         store.savePetProfile(username, fresh)
         return fresh
+    }
+
+    private suspend fun restoreSnapshot(saved: Snapshot) {
+        val profile = store.petProfile(saved.username)
+        val goals = store.goals(saved.username) ?: DEFAULT_GOALS
+        val xp = store.xpLedger(saved.username)?.let { XpProgress(it.total) }
+        pet = profile
+        _state.value = _state.value.copy(
+            onboarded   = true,
+            isLoading   = false,
+            error       = null,
+            accessEnded = false,
+            freshness   = DataFreshness.Cached(saved.savedOn),
+            user        = User(saved.username, saved.displayName, saved.joinedAt),
+            grid        = saved.grid,
+            activity    = emptyList(),
+            goals       = goals,
+            xp          = xp,
+            appState    = AppState(
+                family           = PetFamily.OCTO,
+                stage            = stageForContribs(saved.petContributions),
+                mood             = saved.moodOn(currentDate()),
+                stats            = saved.stats,
+                onboarded        = true,
+                petContributions = saved.petContributions,
+                variantSeed      = profile?.variantSeed ?: 0L,
+            ),
+            celebration = null,
+        )
     }
 
     // Runs after the main load so the many extra requests badges need never hold up Home.
@@ -294,7 +335,7 @@ class MainViewModel(
     private suspend fun load(token: String, keepOnError: Boolean = false, quiet: Boolean = false) {
         lateinit var profile: PetProfile
         var newPet = false
-        val fetched = fetchGitHubData(token, http) { login ->
+        val fetched = fetchGitHubData(token, http, today = currentDate()) { login ->
             newPet = store.petProfile(login) == null
             profile = ensurePetProfile(login)
             profile.signupDate
@@ -302,7 +343,18 @@ class MainViewModel(
         when (val result = fetched) {
             is ApiResult.Error -> _state.update {
                 if (keepOnError && !result.accessEnded) {
-                    it.copy(isRefreshing = false, refreshError = if (quiet) null else result.message)
+                    when (val f = it.freshness) {
+                        is DataFreshness.Cached -> it.copy(
+                            isLoading    = false,
+                            isRefreshing = false,
+                            refreshError = null,
+                            freshness    = f.copy(offline = true),
+                        )
+                        DataFreshness.Live -> it.copy(
+                            isRefreshing = false,
+                            refreshError = if (quiet) null else result.message,
+                        )
+                    }
                 } else {
                     it.copy(
                         isLoading    = false,
@@ -330,13 +382,25 @@ class MainViewModel(
                 )
                 // Persist the resolved username alongside the token
                 store.saveCredentials(data.username, token)
+                store.saveSnapshot(
+                    Snapshot(
+                        username         = data.username,
+                        displayName      = data.displayName,
+                        joinedAt         = data.joinedAt,
+                        stats            = stats,
+                        todayCount       = data.todayCount,
+                        petContributions = data.petContributions,
+                        grid             = data.grid,
+                        savedOn          = currentDate(),
+                    ),
+                )
                 pet = profile
                 val goals = store.goals(data.username) ?: DEFAULT_GOALS
                 lastLoad = clock.markNow()
                 val appState = AppState(
                     family           = PetFamily.OCTO,
                     stage            = stageForContribs(data.petContributions),
-                    mood             = moodForData(data),
+                    mood             = moodFor(data.todayCount, data.currentStreak, data.thisWeekCount),
                     stats            = stats,
                     onboarded        = true,
                     petContributions = data.petContributions,
@@ -353,6 +417,7 @@ class MainViewModel(
                     isLoading = false,
                     isRefreshing = false,
                     refreshError = null,
+                    freshness = DataFreshness.Live,
                     error     = null,
                     accessEnded = false,
                     oauthStep = OAuthStep.IDLE,
@@ -375,12 +440,4 @@ class MainViewModel(
             }
         }
     }
-}
-
-private fun moodForData(data: GitHubData): PetMood = when {
-    data.todayCount >= 6                               -> PetMood.EXCITED
-    data.todayCount > 0                                -> PetMood.HAPPY
-    data.currentStreak > 0                             -> PetMood.NEUTRAL
-    data.thisWeekCount == 0 && data.currentStreak == 0 -> PetMood.SLEEPING
-    else                                               -> PetMood.HUNGRY
 }

@@ -6,10 +6,12 @@ import com.octopet.app.data.Goal
 import com.octopet.app.data.PetProfile
 import com.octopet.app.data.PetStore
 import com.octopet.app.data.Seen
+import com.octopet.app.data.Snapshot
 import com.octopet.app.data.XpLedger
 import com.octopet.app.data.decodeGoals
 import com.octopet.app.data.decodeLedger
 import com.octopet.app.data.decodeSeen
+import com.octopet.app.data.decodeSnapshot
 import com.octopet.app.data.encode
 import com.russhwolf.settings.ExperimentalSettingsImplementation
 import com.russhwolf.settings.KeychainSettings
@@ -21,6 +23,7 @@ import platform.Foundation.NSUserDefaults
 private const val KEY_TOKEN        = "github_token"
 private const val KEY_SIGNED_IN    = "signed_in"
 private const val KEY_USERNAME     = "github_username"
+private const val KEY_SNAPSHOT     = "pet_snapshot"
 // Followed by "/<username>".
 private const val KEY_GOALS        = "goals"
 private const val KEY_XP           = "xp"
@@ -74,9 +77,15 @@ class IosPetStore(
     override suspend fun saveSeen(username: String, seen: Seen) =
         prefs.putString("$KEY_SEEN/$username", seen.encode())
 
+    override suspend fun snapshot(): Snapshot? =
+        prefs.getStringOrNull(KEY_SNAPSHOT)?.let(::decodeSnapshot)
+
+    override suspend fun saveSnapshot(snapshot: Snapshot) =
+        prefs.putString(KEY_SNAPSHOT, snapshot.encode())
+
     override suspend fun signOut() {
         prefs.getStringOrNull(KEY_USERNAME)?.ifEmpty { null }?.let { assignOldPet(it) }
-        listOf(KEY_SIGNED_IN, KEY_USERNAME).forEach(prefs::remove)
+        listOf(KEY_SIGNED_IN, KEY_USERNAME, KEY_SNAPSHOT).forEach(prefs::remove)
         secrets.remove(KEY_TOKEN)
     }
 
