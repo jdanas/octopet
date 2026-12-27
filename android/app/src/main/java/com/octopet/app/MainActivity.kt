@@ -10,6 +10,6 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val store = DataStorePetStore(applicationContext)
-        setContent { OctopetApp(store) }
+        setContent { OctopetApp(store, ShareSheet(this)) }
     }
 }

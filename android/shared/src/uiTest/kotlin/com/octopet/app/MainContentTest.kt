@@ -5,8 +5,13 @@ package com.octopet.app
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.platform.testTag
@@ -21,18 +26,25 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
+import com.octopet.app.data.AppState
 import com.octopet.app.data.BadgesState
 import com.octopet.app.data.Badge
 import com.octopet.app.data.BadgeIcon
+import com.octopet.app.data.Celebration
 import com.octopet.app.data.CommitKind
 import com.octopet.app.data.CommitScore
 import com.octopet.app.data.MockData
+import com.octopet.app.data.PetStage
 import com.octopet.app.data.ScoredCommit
 import com.octopet.app.data.XpProgress
+import com.octopet.app.ui.creature.PetAnimator
 import com.octopet.app.ui.screens.OnboardingScreen
+import com.octopet.app.ui.screens.HatchScreen
+import com.octopet.app.ui.screens.PICTURE_WIDTH
 import com.octopet.app.ui.theme.OctopetTheme
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
 class MainContentTest {
@@ -99,6 +111,95 @@ class MainContentTest {
         onNodeWithText("fix: egg").assertIsDisplayed().performClick()
         mainClock.advanceTimeBy(1000)
         onNodeWithText("10 for the commit + 15 for a fix + 15 for its size (40 lines)").assertExists()
+    }
+
+    @Test
+    fun theEggHatchesUnderTheFingerAndLeadsToTheCard() = runComposeUiTest {
+        mainClock.autoAdvance = false
+        var state by mutableStateOf(
+            UiState(
+                onboarded = true,
+                user = MockData.user,
+                appState = AppState(stage = PetStage.SPROUT, petContributions = 12),
+                celebration = Celebration(3, emptyList(), hatched = true),
+            ),
+        )
+        setContent {
+            OctopetTheme {
+                MainContent(state, onRetryBadges = {}, onSignOut = {}, onHatchingShown = { state = state.copy(celebration = null) })
+            }
+        }
+
+        mainClock.advanceTimeBy(500)
+        repeat(PetAnimator.CRACKS_TO_HATCH) {
+            onNodeWithContentDescription("Your egg").performClick()
+            mainClock.advanceTimeBy(300)
+        }
+        mainClock.advanceTimeBy(3000)
+        onNodeWithText("It hatched!").assertIsDisplayed()
+        onNodeWithText("Meet your Moss octopet, one of 8 colors.").assertIsDisplayed()
+
+        onNodeWithText("See its pet card").performClick()
+        mainClock.advanceTimeBy(1000)
+        onNodeWithText("Moss octopet").assertIsDisplayed()
+        onNodeWithContentDescription("Close").performClick()
+        mainClock.advanceTimeBy(1000)
+        onNodeWithText("Hey, Riley").assertIsDisplayed()
+    }
+
+    @Test
+    fun hatchingFitsALandscapeScreen() = runComposeUiTest {
+        mainClock.autoAdvance = false
+        val state = AppState(stage = PetStage.SPROUT)
+        setContent {
+            OctopetTheme { Box(Modifier.size(640.dp, 320.dp)) { HatchScreen(state, onShowCard = {}, onDone = {}) } }
+        }
+        mainClock.advanceTimeBy(14_000)
+        onNodeWithText("It hatched!").assertIsDisplayed()
+        val bottom = onNodeWithText("Go to Home").getUnclippedBoundsInRoot().bottom
+        assertTrue(bottom <= 320.dp, "ends at $bottom")
+    }
+
+    @Test
+    fun theEggOpensWithoutBeingTouched() = runComposeUiTest {
+        mainClock.autoAdvance = false
+        val state = UiState(
+            onboarded = true,
+            user = MockData.user,
+            appState = AppState(stage = PetStage.SPROUT),
+            celebration = Celebration(3, emptyList(), hatched = true),
+        )
+        setContent {
+            OctopetTheme { MainContent(state, onRetryBadges = {}, onSignOut = {}) }
+        }
+        mainClock.advanceTimeBy(14_000)
+        onNodeWithText("It hatched!").assertIsDisplayed()
+    }
+
+    @Test
+    fun theCardIsSharedAsAPicture() = runComposeUiTest {
+        mainClock.autoAdvance = false
+        val shared = mutableListOf<ImageBitmap>()
+        val state = UiState(onboarded = true, user = MockData.user, appState = AppState(stage = PetStage.HATCHLING, petContributions = 84))
+        setContent {
+            OctopetTheme { MainContent(state, onRetryBadges = {}, onSignOut = {}, sharer = { shared += it }) }
+        }
+
+        onNodeWithText("Pet card").performClick()
+        mainClock.advanceTimeBy(1000)
+        onNodeWithText("raised by @octocoder").assertIsDisplayed()
+        // The test clock doesn't draw. There is no picture until the screen has really drawn a frame, so keep asking.
+        waitUntil(timeoutMillis = 10_000) {
+            onNodeWithText("Share").performClick()
+            mainClock.advanceTimeBy(100)
+            shared.isNotEmpty()
+        }
+        val picture = shared.first().readable()
+        assertTrue(picture.width == PICTURE_WIDTH && picture.height > picture.width, "${picture.width} x ${picture.height}")
+        // Not blank: the top is the pet's belly color, and the pet itself is in the middle.
+        val pixels = picture.toPixelMap()
+        assertEquals(1f, pixels[0, 0].alpha)
+        assertNotEquals(pixels[0, picture.height / 2], pixels[picture.width / 2, picture.height / 2])
     }
 
     @Test

@@ -4,6 +4,8 @@
 <dict>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Octo-pet saves your pet card to your photos when you choose Save Image.</string>
 	<key>UILaunchScreen</key>
 	<dict>
 		<key>UIColorName</key>

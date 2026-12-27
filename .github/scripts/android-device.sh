@@ -469,7 +469,11 @@ xml_files = list(pathlib.Path("android/shared/build/outputs/androidTest-results"
 total = 0
 for f in xml_files:
     root = ET.parse(f).getroot()
-    total += sum(1 for _ in root.iter("testcase"))
+    for case in root.iter("testcase"):
+        total += 1
+        for failure in case.findall("failure"):
+            print(f"FAILED {case.get('classname')}.{case.get('name')}")
+            print("\n".join((failure.text or "").splitlines()[:15]))
 print(f"device_tests_executed={total}")
 if total == 0:
     print("ERROR: 0 device tests executed")

@@ -2,6 +2,7 @@
 
 package com.octopet.app
 
+import androidx.lifecycle.viewModelScope
 import com.octopet.app.data.*
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
@@ -18,8 +19,10 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -73,15 +76,24 @@ class MainViewModelTest {
     // time. The test shares one main thread with the view model, like the app does.
     private fun onMain(test: suspend () -> Unit) = runBlocking {
         Dispatchers.setMain(coroutineContext[ContinuationInterceptor] as CoroutineDispatcher)
-        test()
+        try {
+            test()
+        } finally {
+            // One that is still loading would use Dispatchers.Main while the next test sets it, which fails that test.
+            viewModels.forEach { it.viewModelScope.coroutineContext.job.cancelAndJoin() }
+        }
     }
+
+    private val viewModels = mutableListOf<MainViewModel>()
+    private fun viewModel(store: PetStore = this.store, http: HttpClient = this.http) =
+        MainViewModel(store, http, clock).also { viewModels += it }
 
     private suspend fun MainViewModel.until(done: (UiState) -> Boolean) = withTimeout(10.seconds) { state.first(done) }
     private fun loaded(total: Int): (UiState) -> Boolean =
         { !it.isLoading && !it.isRefreshing && it.appState.stats.totalContributions == total }
 
     @Test fun petSurvivesSigningOut() = onMain {
-        val seed = MainViewModel(store, http, clock).run {
+        val seed = viewModel().run {
             val seed = until(loaded(1)).appState.variantSeed
             signOut()
             until { !it.onboarded }
@@ -90,15 +102,15 @@ class MainViewModelTest {
         assertNull(store.token)
 
         store.token = "t"
-        assertEquals(seed, MainViewModel(store, http, clock).until(loaded(2)).appState.variantSeed)
+        assertEquals(seed, viewModel().until(loaded(2)).appState.variantSeed)
 
         login = "someone-else"
-        MainViewModel(store, http, clock).until(loaded(3))
+        viewModel().until(loaded(3))
         assertEquals(setOf("octo", "someone-else"), store.pets.keys, "each account has its own pet")
     }
 
     @Test fun reopeningRefreshesOnlyStaleData() = onMain {
-        val vm = MainViewModel(store, http, clock)
+        val vm = viewModel()
         vm.until(loaded(1))
         vm.onResume()
         assertEquals(1, loads)
@@ -108,7 +120,7 @@ class MainViewModelTest {
     }
 
     @Test fun failedRefreshKeepsTheDataOnScreen() = onMain {
-        val vm = MainViewModel(store, http, clock)
+        val vm = viewModel()
         vm.until(loaded(1))
         status = HttpStatusCode.BadGateway
         vm.refresh()
@@ -119,10 +131,10 @@ class MainViewModelTest {
     }
 
     @Test fun goalsAreRemembered() = onMain {
-        val vm = MainViewModel(store, http, clock)
+        val vm = viewModel()
         assertEquals(DEFAULT_GOALS, vm.until(loaded(1)).goals)
         vm.setGoals(DEFAULT_GOALS.with(Goal(GoalKind.STREAK, 5)))
-        val again = MainViewModel(store, http, clock).until(loaded(2)).goals
+        val again = viewModel().until(loaded(2)).goals
         assertEquals(DEFAULT_GOALS.map { it.kind }, again.map { it.kind })
         assertEquals(5, again.single { it.kind == GoalKind.STREAK }.target)
     }
@@ -130,14 +142,14 @@ class MainViewModelTest {
     @Test fun newWorkIsCelebratedOnceEvenIfItCameWhileTheAppWasClosed() = onMain {
         store.goals = listOf(Goal(GoalKind.WEEK_CONTRIBUTIONS, 5))
         today = 3
-        MainViewModel(store, http, clock).run {
+        viewModel().run {
             assertNull(until(loaded(1)).celebration, "work from before the first look isn't new")
         }
 
         today = 6
         // Closed before Home could show it, so it is still waiting the next time.
-        MainViewModel(store, http, clock).until(loaded(2))
-        val vm = MainViewModel(store, http, clock)
+        viewModel().until(loaded(2))
+        val vm = viewModel()
         assertEquals(Celebration(3, store.goals!!), vm.until(loaded(3)).celebration)
         vm.celebrationShown()
         vm.until { it.celebration == null }
@@ -145,10 +157,48 @@ class MainViewModelTest {
         assertNull(vm.until(loaded(4)).celebration)
     }
 
+    @Test fun theEggHatchesOnceAndGoalsWaitTheirTurn() = onMain {
+        store.goals = listOf(Goal(GoalKind.WEEK_CONTRIBUTIONS, 11))
+        today = 9
+        val vm = viewModel()
+        assertNull(vm.until(loaded(1)).celebration)
+
+        today = 12
+        vm.refresh()
+        assertEquals(Celebration(3, store.goals!!, hatched = true), vm.until(loaded(2)).celebration)
+        // Loading again while the egg is still on screen changes nothing.
+        vm.refresh()
+        assertEquals(true, vm.until(loaded(3)).celebration?.hatched)
+
+        vm.hatchingShown()
+        assertEquals(Celebration(0, store.goals!!), vm.state.value.celebration)
+        // Closed before Home could celebrate the goal, which is all that is left the next time.
+        val again = viewModel()
+        assertEquals(Celebration(0, store.goals!!), again.until(loaded(4)).celebration)
+        again.celebrationShown()
+        again.refresh()
+        assertNull(again.until(loaded(5)).celebration)
+    }
+
+    @Test fun anEggThatOpensOnTheFirstDayIsSeenHatching() = onMain {
+        today = 10
+        // Closed before it was watched to the end, so it still waits.
+        viewModel().until(loaded(1))
+        assertEquals(true, viewModel().until(loaded(2)).celebration?.hatched)
+    }
+
+    @Test fun aPetFromAnEarlierVersionDoesNotHatchAgain() = onMain {
+        store.pets["octo"] = PetProfile(today(), variantSeed = 1)
+        today = 60
+        val state = viewModel().until(loaded(1))
+        assertEquals(PetStage.HATCHLING, state.appState.stage)
+        assertNull(state.celebration)
+    }
+
     @Test fun loweringATargetIsNotAnAchievement() = onMain {
         store.goals = listOf(Goal(GoalKind.WEEK_CONTRIBUTIONS, 50))
         today = 3
-        val vm = MainViewModel(store, http, clock)
+        val vm = viewModel()
         vm.until(loaded(1))
         vm.setGoals(listOf(Goal(GoalKind.WEEK_CONTRIBUTIONS, 2)))
         vm.refresh()
@@ -178,7 +228,7 @@ class MainViewModelTest {
 
     @Test fun newCommitsEarnXpOnce() = onMain {
         commits = List(4) { "feat: part $it" }
-        val vm = MainViewModel(store, http, clock)
+        val vm = viewModel()
         val first = vm.until { it.xp?.recent?.size == 4 }
         assertEquals(120, first.xp?.total)
         assertEquals(2, first.xp?.level)
@@ -199,13 +249,13 @@ class MainViewModelTest {
 
     @Test fun failedScoringKeepsTheXp() = onMain {
         store.ledgers["octo"] = XpLedger(mapOf("a" to 130), today())
-        val state = MainViewModel(store, http, clock).until { it.xpFailed }
+        val state = viewModel().until { it.xpFailed }
         assertEquals(130, state.xp?.total)
         assertEquals(130, store.ledgers["octo"]?.total)
     }
 
     @Test fun revokedAccessOffersSignInAndKeepsThePet() = onMain {
-        val vm = MainViewModel(store, http, clock)
+        val vm = viewModel()
         vm.until(loaded(1))
         status = HttpStatusCode.Unauthorized
         vm.refresh()
@@ -230,7 +280,7 @@ class MainViewModelTest {
             }
             override suspend fun signOut() { savedToken = null }
         }
-        val vm = MainViewModel(slowStore, http, clock)
+        val vm = viewModel(slowStore)
         withTimeout(5.seconds) { saveEntered.await() }
         vm.signOut()
         repeat(5) { yield() }
@@ -264,7 +314,7 @@ class MainViewModelTest {
                 else -> respond("", HttpStatusCode.NotFound)
             }
         })
-        val vm = MainViewModel(watchingStore, oauthHttp, clock)
+        val vm = viewModel(watchingStore, oauthHttp)
         try {
             vm.startOAuth()
             vm.until { it.oauthStep == OAuthStep.AWAITING_AUTH }

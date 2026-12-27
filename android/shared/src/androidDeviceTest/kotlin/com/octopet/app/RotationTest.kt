@@ -114,6 +114,24 @@ class RotationTest {
     }
 
     @Test
+    fun thePetCardSurvivesActivityRecreation() {
+        val state = UiState(onboarded = true, user = MockData.user)
+        runWithRecreatedActivity(
+            content = {
+                OctopetTheme { MainContent(state, onRetryBadges = {}, onSignOut = {}) }
+            },
+            beforeRecreate = {
+                onNodeWithText("Pet card").performClick()
+                mainClock.advanceTimeBy(1000)
+                onNodeWithText("raised by @octocoder").assertIsDisplayed()
+            },
+            afterRecreate = {
+                onNodeWithText("raised by @octocoder").assertExists()
+            },
+        )
+    }
+
+    @Test
     fun onboardingStepSurvivesActivityRecreation() {
         val state = UiState(onboarded = false)
         runWithRecreatedActivity(

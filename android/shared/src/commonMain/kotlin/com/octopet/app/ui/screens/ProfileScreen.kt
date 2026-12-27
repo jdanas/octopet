@@ -1,5 +1,6 @@
 package com.octopet.app.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -35,6 +36,8 @@ fun ProfileScreen(
     badges: BadgesState,
     user: User = MockData.user,
     onSignOut: () -> Unit = {},
+    onShowCard: () -> Unit = {},
+    onReplayHatching: () -> Unit = {},
 ) {
     val stageIdx = PetStage.entries.indexOf(state.stage)
     val earnedCount = when (badges) {
@@ -149,6 +152,17 @@ fun ProfileScreen(
                             letterSpacing = 0.6.sp,
                         )
                     }
+                }
+                Spacer(Modifier.height(12.dp))
+                OutlinedButton(
+                    onClick = onShowCard,
+                    border = BorderStroke(1.dp, Ink),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Ink),
+                ) {
+                    Text("Share pet card", fontWeight = FontWeight.SemiBold)
+                }
+                if (state.stage != PetStage.EGG) {
+                    TextButton(onClick = onReplayHatching) { Text("Replay hatching", color = InkMuted) }
                 }
             }
 

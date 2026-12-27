@@ -3,8 +3,13 @@ package com.octopet.app.data
 /** What the pet has already reacted to, saved so that work done while the app was closed still counts as new. */
 data class Seen(val petContributions: Int, val reachedGoals: Set<GoalKind>)
 
-/** Something for the pet to celebrate. At least one of the two is not empty. */
-data class Celebration(val newContributions: Int, val goals: List<Goal>)
+/** Something for the pet to celebrate. At least one of the three says so. */
+data class Celebration(
+    val newContributions: Int,
+    val goals: List<Goal>,
+    /** The egg opened, which gets a screen of its own before anything else. */
+    val hatched: Boolean = false,
+)
 
 fun reachedGoals(goals: List<Goal>, stats: Stats): List<Goal> = goals.filter { it.kind.progress(stats) >= it.target }
 
@@ -20,7 +25,8 @@ fun celebrationSince(before: Seen?, goals: List<Goal>, state: AppState): Celebra
     if (before == null) return null
     val more = (state.petContributions - before.petContributions).coerceAtLeast(0)
     val reached = reachedGoals(goals, state.stats).filter { it.kind !in before.reachedGoals }
-    return if (more == 0 && reached.isEmpty()) null else Celebration(more, reached)
+    val hatched = stageForContribs(before.petContributions) == PetStage.EGG && state.stage != PetStage.EGG
+    return if (more == 0 && reached.isEmpty()) null else Celebration(more, reached, hatched)
 }
 
 /** For storage, such as "12;STREAK,MONTH_PRS". */
