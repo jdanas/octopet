@@ -2,13 +2,10 @@ package com.octopet.app.data
 
 import kotlinx.datetime.LocalDate
 
-// How commits turn into XP, and XP into levels. Plain rules only: GitHubXp.kt fetches the commits.
-
 private const val BASE_XP = 10
 private const val SIZE_STEP_XP = 5
 private const val MAX_SIZE_XP = 30
 
-/** What a commit does, read from its message. */
 enum class CommitKind(val reason: String, val xp: Int) {
     FEATURE("a feature", 20),
     FIX("a fix", 15),
@@ -62,14 +59,9 @@ fun commitKind(message: String): CommitKind {
 
 private val ROUTINE_TYPES = setOf("chore", "ci", "build", "style", "revert")
 
-// ── Levels ───────────────────────────────────────────────────
-
-/** Total XP needed to be at [level]. Level 2 takes 100, and each level after takes 100 more than the last. */
 fun xpForLevel(level: Int): Int = 50 * level * (level - 1)
 
 fun levelForXp(xp: Int): Int = generateSequence(1) { it + 1 }.first { xp < xpForLevel(it + 1) }
-
-// ── What has been earned ─────────────────────────────────────
 
 /**
  * The XP each commit earned, by short commit id. Kept so that XP never goes down, even if a
@@ -92,7 +84,6 @@ internal fun decodeLedger(text: String): XpLedger? {
     return XpLedger(earned.toMap(), syncedOn)
 }
 
-/** A commit as shown in the app. */
 data class ScoredCommit(
     val id: String,
     val title: String,
@@ -103,12 +94,10 @@ data class ScoredCommit(
     val timeAgo: String,
 )
 
-/** New XP since the last check. [newLevel] is set when it was enough to level up. */
 data class XpGain(val xp: Int, val commits: Int, val newLevel: Int?)
 
 data class XpProgress(
     val total: Int,
-    // Newest first. Empty until GitHub answers.
     val recent: List<ScoredCommit> = emptyList(),
 ) {
     val level = levelForXp(total)

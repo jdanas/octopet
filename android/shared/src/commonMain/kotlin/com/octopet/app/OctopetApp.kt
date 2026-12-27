@@ -1,14 +1,12 @@
 package com.octopet.app
 
 import androidx.compose.animation.Crossfade
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.backhandler.BackHandler
@@ -22,9 +20,10 @@ import com.octopet.app.data.*
 import com.octopet.app.ui.screens.*
 import com.octopet.app.ui.theme.*
 
-enum class Tab { HOME, GOALS, BADGES, PROFILE }
+enum class Tab(val label: String, val icon: String) {
+    HOME("Home", "⌂"), GOALS("Goals", "◎"), BADGES("Badges", "✦"), PROFILE("Profile", "○")
+}
 
-/** Screens that cover the tabs. */
 private enum class Cover { HATCHING, CARD }
 
 @Composable
@@ -64,54 +63,6 @@ internal fun OctopetApp(vm: MainViewModel, sharer: ImageSharer = ImageSharer {})
     }
 }
 
-@Composable
-private fun LoadingScreen() {
-    Box(Modifier.fillMaxSize().background(Paper), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            CircularProgressIndicator(color = Ink, strokeWidth = 2.dp)
-            Text("Waking your pet…", color = InkMuted, fontSize = 14.sp)
-        }
-    }
-}
-
-@Composable
-internal fun ErrorScreen(
-    message: String,
-    accessEnded: Boolean,
-    onRetry: () -> Unit,
-    onSignInAgain: () -> Unit,
-) {
-    Box(Modifier.fillMaxSize().background(Paper), contentAlignment = Alignment.Center) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = Modifier.padding(32.dp),
-        ) {
-            Text(
-                if (accessEnded) "GitHub signed you out" else "Could not fetch data",
-                fontSize = 18.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = Ink,
-            )
-            Text(
-                if (accessEnded) "Your pet is safe. Sign in again to see it." else message,
-                fontSize = 13.sp,
-                color = InkMuted,
-            )
-            Button(
-                onClick = if (accessEnded) onSignInAgain else onRetry,
-                shape = RoundedCornerShape(24.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Ink, contentColor = Paper),
-            ) {
-                Text(if (accessEnded) "Sign in again" else "Retry")
-            }
-            if (!accessEnded) {
-                TextButton(onClick = onSignInAgain) { Text("Sign in again", color = InkMuted) }
-            }
-        }
-    }
-}
-
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
 internal fun MainContent(
@@ -136,7 +87,7 @@ internal fun MainContent(
         }
     }
 
-    val user = state.user ?: MockData.user
+    val user = state.user ?: return
     var openedName by rememberSaveable { mutableStateOf<String?>(null) }
     val opened = Cover.entries.firstOrNull { it.name == openedName }
     // The tabs aren't there while the egg hatches, so nothing on Home plays unseen behind it.
@@ -160,109 +111,81 @@ internal fun MainContent(
                 sharer = sharer,
                 onClose = { openedName = null },
             )
-            null -> Tabs(
-                state, user, snackbar, activeTab, { activeTabName = it.name },
-                onRetryBadges, onSignOut, onRefresh, onGoalsChange, onXpGainShown, onCelebrationShown,
-                onOpen = { openedName = it.name },
-            )
+            null -> TabScaffold(activeTab, { activeTabName = it.name }, state.isRefreshing, onRefresh, snackbar) {
+                when (activeTab) {
+                    Tab.HOME    -> HomeScreen(
+                        state = state.appState,
+                        grid = state.grid,
+                        user = user,
+                        activity = state.activity,
+                        freshness = state.freshness,
+                        celebration = state.celebration,
+                        levelUp = state.xpGain?.newLevel,
+                        onCelebrationShown = onCelebrationShown,
+                        onShowCard = { openedName = Cover.CARD.name },
+                        xpCard = { XpCard(state.xp, state.xpGain, state.xpFailed, onXpGainShown) },
+                    )
+                    Tab.GOALS   -> GoalsScreen(state.goals, state.appState.stats, onGoalsChange)
+                    Tab.BADGES  -> BadgesScreen(state.badges, onRetryBadges)
+                    Tab.PROFILE -> ProfileScreen(
+                        state = state.appState,
+                        grid = state.grid,
+                        badges = state.badges,
+                        user = user,
+                        onSignOut = onSignOut,
+                        onShowCard = { openedName = Cover.CARD.name },
+                        onReplayHatching = { openedName = Cover.HATCHING.name },
+                    )
+                }
+            }
         }
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Tabs(
-    state: UiState,
-    user: User,
-    snackbar: SnackbarHostState,
+private fun TabScaffold(
     activeTab: Tab,
     onTabSelected: (Tab) -> Unit,
-    onRetryBadges: () -> Unit,
-    onSignOut: () -> Unit,
+    isRefreshing: Boolean,
     onRefresh: () -> Unit,
-    onGoalsChange: (List<Goal>) -> Unit,
-    onXpGainShown: () -> Unit,
-    onCelebrationShown: () -> Unit,
-    onOpen: (Cover) -> Unit,
+    snackbar: SnackbarHostState,
+    content: @Composable BoxScope.() -> Unit,
 ) {
     Scaffold(
         containerColor = Paper,
         snackbarHost = { SnackbarHost(snackbar) },
-        bottomBar = {
-            OctopetTabBar(activeTab, onTabSelected)
-        },
+        bottomBar = { TabBar(activeTab, onTabSelected) },
     ) { innerPadding ->
         PullToRefreshBox(
-            isRefreshing = state.isRefreshing,
+            isRefreshing = isRefreshing,
             onRefresh = onRefresh,
             modifier = Modifier.padding(bottom = innerPadding.calculateBottomPadding()),
-        ) {
-            when (activeTab) {
-                Tab.HOME    -> HomeScreen(
-                    state = state.appState,
-                    grid = state.grid,
-                    user = user,
-                    activity = state.activity,
-                    freshness = state.freshness,
-                    xpCard = {
-                        XpCard(state.xp, state.xpGain, state.xpFailed, onXpGainShown, Modifier.padding(horizontal = 16.dp))
-                    },
-                    celebration = state.celebration,
-                    onCelebrationShown = onCelebrationShown,
-                    levelUp = state.xpGain?.newLevel,
-                    onShowCard = { onOpen(Cover.CARD) },
-                )
-                Tab.GOALS   -> GoalsScreen(state.goals, state.appState.stats, onGoalsChange)
-                Tab.BADGES  -> BadgesScreen(state = state.badges, onRetry = onRetryBadges)
-                Tab.PROFILE -> ProfileScreen(
-                    state = state.appState,
-                    badges = state.badges,
-                    grid = state.grid,
-                    user = user,
-                    onSignOut = onSignOut,
-                    onShowCard = { onOpen(Cover.CARD) },
-                    onReplayHatching = { onOpen(Cover.HATCHING) },
-                )
-            }
-        }
+            content = content,
+        )
     }
 }
 
 @Composable
-private fun OctopetTabBar(activeTab: Tab, onTabSelected: (Tab) -> Unit) {
-    data class TabItem(val tab: Tab, val label: String, val icon: String)
-    val tabs = listOf(
-        TabItem(Tab.HOME,    "Home",    "⌂"),
-        TabItem(Tab.GOALS,   "Goals",   "◎"),
-        TabItem(Tab.BADGES,  "Badges",  "✦"),
-        TabItem(Tab.PROFILE, "Profile", "○"),
-    )
-
-    NavigationBar(
-        containerColor = Paper.copy(alpha = 0.94f),
-        tonalElevation = 0.dp,
-    ) {
-        tabs.forEach { item ->
-            val selected = activeTab == item.tab
+private fun TabBar(activeTab: Tab, onTabSelected: (Tab) -> Unit) {
+    NavigationBar(containerColor = Paper.copy(alpha = 0.94f), tonalElevation = 0.dp) {
+        Tab.entries.forEach { tab ->
+            val selected = tab == activeTab
+            val color = if (selected) Ink else InkMuted
             NavigationBarItem(
                 selected = selected,
-                onClick = { onTabSelected(item.tab) },
-                icon = {
-                    Text(item.icon, fontSize = 20.sp, color = if (selected) Ink else InkMuted)
-                },
+                onClick = { onTabSelected(tab) },
+                icon = { Text(tab.icon, fontSize = 20.sp, color = color) },
                 label = {
                     Text(
-                        item.label,
+                        tab.label,
                         fontSize = 10.sp,
                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                        color = if (selected) Ink else InkMuted,
+                        color = color,
                         letterSpacing = 0.2.sp,
                     )
                 },
-                colors = NavigationBarItemDefaults.colors(
-                    selectedIconColor = Ink,
-                    indicatorColor = MossSoft,
-                ),
+                colors = NavigationBarItemDefaults.colors(indicatorColor = MossSoft),
             )
         }
     }

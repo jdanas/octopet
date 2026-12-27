@@ -54,7 +54,6 @@ class SignOutLinkLiveTest {
                 stage = PetStage.HATCHLING,
                 mood = PetMood.HAPPY,
                 stats = MockData.stats,
-                onboarded = true,
                 petContributions = 84,
                 variantSeed = 42L,
             ),

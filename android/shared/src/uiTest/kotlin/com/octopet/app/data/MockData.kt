@@ -22,7 +22,7 @@ object MockData {
         reviewsThisMonth = 9,
     )
 
-    /** 53 weeks × 7 days of seeded contribution counts (matches the JS prototype). */
+    /** 53 weeks of contribution counts, the same on every run. */
     fun generateContributionGrid(): List<List<Int>> {
         var seed = 42L
         fun rand(): Double {
@@ -56,13 +56,5 @@ object MockData {
         }
         grid[weeks - 1] = grid[weeks - 1].toMutableList().also { it[6] = 7 }
         return grid
-    }
-
-    fun contribLevel(count: Int): Int = when {
-        count == 0  -> 0
-        count <= 3  -> 1
-        count <= 8  -> 2
-        count <= 16 -> 3
-        else        -> 4
     }
 }

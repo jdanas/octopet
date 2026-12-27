@@ -23,8 +23,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
 private const val COMMITS_PER_PAGE = 100
-// GitHub search never returns more than 1,000 results.
-private const val MAX_COMMIT_PAGES = 10
+private const val MAX_COMMIT_PAGES = 10 // GitHub search stops at 1,000 results.
 // Each year is a full contribution calendar, so split long histories to keep queries cheap.
 internal const val YEARS_PER_QUERY = 5
 private val SEARCH_PAUSE = 8.seconds
@@ -68,13 +67,12 @@ fun fetchBadges(
     petSignupDate: String,
     http: HttpClient = client,
 ): Flow<ApiResult<List<Badge>>> = flow {
-    var history = try {
-        fetchHistory(login, token, petSignupDate, http)
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        emit(ApiResult.Error(e.message ?: "Unknown error"))
-        return@flow
+    var history = when (val result = catching { ApiResult.Success(fetchHistory(login, token, petSignupDate, http)) }) {
+        is ApiResult.Success -> result.data
+        is ApiResult.Error   -> {
+            emit(result)
+            return@flow
+        }
     }
     suspend fun update(next: BadgeHistory) {
         history = next
@@ -113,7 +111,6 @@ fun fetchBadges(
     update(history.copy(commitsScanned = true))
 }
 
-/** Everything badges need except the commit searches. */
 private suspend fun fetchHistory(
     login: String,
     token: String,

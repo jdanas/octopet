@@ -29,6 +29,7 @@ import kotlinx.datetime.format.char
 import kotlinx.datetime.minus
 import kotlinx.datetime.toLocalDateTime
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -42,7 +43,6 @@ import kotlinx.serialization.json.put
 // Uses the engine each platform puts on the classpath: OkHttp on Android, URLSession on iOS.
 val client = HttpClient()
 
-// Uses `viewer` so no username is needed — works with both PAT and OAuth tokens
 private val QUERY = """
     query(${"$"}from: DateTime!, ${"$"}to: DateTime!, ${"$"}monthFrom: DateTime!, ${"$"}monthTo: DateTime!) {
       viewer {
@@ -77,22 +77,10 @@ data class GitHubData(
     val username: String,
     val displayName: String,
     val joinedAt: String,
-    val totalContributions: Int,
-    val currentStreak: Int,
-    val longestStreak: Int,
+    val stats: Stats,
     val todayCount: Int,
-    val thisWeekCount: Int,
-    val thisMonthCount: Int,
-    val commits: Int,
-    val prs: Int,
-    val issues: Int,
-    // Opened since the 1st of the current calendar month, in the device time zone.
-    val prsThisMonth: Int,
-    val issuesThisMonth: Int,
-    val reviewsThisMonth: Int,
     val grid: List<List<Int>>,
     val recentActivity: List<ActivityItem> = emptyList(),
-    // Sum of contributions made on/after the user's Octopet sign-up date.
     val petContributions: Int = 0,
 )
 
@@ -100,6 +88,15 @@ sealed class ApiResult<out T> {
     data class Success<T>(val data: T) : ApiResult<T>()
     // accessEnded: GitHub no longer accepts the token, so only signing in again helps.
     data class Error(val message: String, val accessEnded: Boolean = false) : ApiResult<Nothing>()
+}
+
+/** Turns anything [block] throws into an [ApiResult.Error]. */
+internal inline fun <T> catching(block: () -> ApiResult<T>): ApiResult<T> = try {
+    block()
+} catch (e: CancellationException) {
+    throw e
+} catch (e: Exception) {
+    ApiResult.Error(e.message ?: "Unknown error", accessEnded = (e as? GitHubException)?.status == 401)
 }
 
 private val JOINED_FORMAT = LocalDate.Format {
@@ -125,6 +122,16 @@ internal fun currentStreak(days: Map<LocalDate, Int>, today: LocalDate): Int {
     fun active(daysAgo: Int) = (days[today.minus(daysAgo, DateTimeUnit.DAY)] ?: 0) > 0
     val latest = if (active(0)) 0 else 1
     return generateSequence(latest) { it + 1 }.takeWhile(::active).count()
+}
+
+internal fun longestStreak(days: Map<LocalDate, Int>): Int {
+    var longest = 0
+    var run = 0
+    for (date in days.keys.sorted()) {
+        run = if (days.getValue(date) > 0) run + 1 else 0
+        longest = maxOf(longest, run)
+    }
+    return longest
 }
 
 /**
@@ -170,8 +177,7 @@ suspend fun fetchGitHubData(
     signupDate: suspend (login: String) -> LocalDate,
 ): ApiResult<GitHubData> =
     withContext(Dispatchers.Default) {
-        try {
-            // Rolling 12-month window — matches GitHub profile page
+        catching {
             val now = Clock.System.now()
             val windowStart = today.minus(364, DateTimeUnit.DAY)
             val variables = buildJsonObject {
@@ -189,17 +195,8 @@ suspend fun fetchGitHubData(
                 week.jsonObject.getValue("contributionDays").jsonArray.map { it.jsonObject }
             }
 
-            // Flat day map (date → count) for streak/weekly calculations
             val dayMap = weeks.flatten().associate {
                 LocalDate.parse(it.string("date")) to it.primitive("contributionCount").int
-            }
-
-            // Longest streak
-            var longestStreak = 0
-            var tempStreak    = 0
-            for (date in dayMap.keys.sorted()) {
-                if ((dayMap[date] ?: 0) > 0) tempStreak++ else tempStreak = 0
-                if (tempStreak > longestStreak) longestStreak = tempStreak
             }
 
             fun countLastDays(days: Int) = (0 until days).sumOf { dayMap[today.minus(it, DateTimeUnit.DAY)] ?: 0 }
@@ -218,32 +215,28 @@ suspend fun fetchGitHubData(
                     displayName        = user.stringOrNull("name")?.ifBlank { null } ?: loginName,
                     joinedAt           = LocalDate.Formats.ISO.parseOrNull(user.string("createdAt").take(10))
                         ?.format(JOINED_FORMAT).orEmpty(),
-                    totalContributions = calendar.primitive("totalContributions").int,
-                    currentStreak      = currentStreak(dayMap, today),
-                    longestStreak      = longestStreak,
+                    stats              = Stats(
+                        totalContributions = calendar.primitive("totalContributions").int,
+                        currentStreak      = currentStreak(dayMap, today),
+                        longestStreak      = longestStreak(dayMap),
+                        thisWeek           = countLastDays(7),
+                        thisMonth          = countLastDays(30),
+                        commits            = collection.primitive("totalCommitContributions").int,
+                        prs                = collection.primitive("totalPullRequestContributions").int,
+                        issues             = collection.primitive("totalIssueContributions").int,
+                        prsThisMonth       = thisMonth.primitive("totalPullRequestContributions").int,
+                        issuesThisMonth    = thisMonth.primitive("totalIssueContributions").int,
+                        reviewsThisMonth   = thisMonth.primitive("totalPullRequestReviewContributions").int,
+                    ),
                     todayCount         = countLastDays(1),
-                    thisWeekCount      = countLastDays(7),
-                    thisMonthCount     = countLastDays(30),
-                    commits            = collection.primitive("totalCommitContributions").int,
-                    prs                = collection.primitive("totalPullRequestContributions").int,
-                    issues             = collection.primitive("totalIssueContributions").int,
-                    prsThisMonth       = thisMonth.primitive("totalPullRequestContributions").int,
-                    issuesThisMonth    = thisMonth.primitive("totalIssueContributions").int,
-                    reviewsThisMonth   = thisMonth.primitive("totalPullRequestReviewContributions").int,
                     grid               = weeks.map { days -> days.map { it.primitive("contributionCount").int } },
                     recentActivity     = fetchRecentActivity(loginName, token, http),
-                    // Contributions made on/after the Octopet sign-up date — historical commits don't count.
                     petContributions   = petDays.entries.sumOf { (date, count) -> if (date >= signedUp) count else 0 },
                 )
             )
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            ApiResult.Error(e.message ?: "Unknown error", accessEnded = (e as? GitHubException)?.status == 401)
         }
     }
 
-/** Contributions per day for whole calendar [years]. */
 internal suspend fun fetchDays(token: String, years: List<Int>, http: HttpClient): Map<LocalDate, Int> = buildMap {
     for (chunk in years.chunked(YEARS_PER_QUERY)) {
         val calendars = postGraphQl(token, "contribution history", calendarQuery(chunk), http = http).obj("viewer")
@@ -257,8 +250,6 @@ internal suspend fun fetchDays(token: String, years: List<Int>, http: HttpClient
     }
 }
 
-// ── Recent activity via REST Events API ─────────────────────────────────────
-
 private const val ACTIVITY_SHOWN = 3
 // GitHub also reports edits, labels and assignments, which aren't news.
 private val SHOWN_ACTIONS = setOf("opened", "reopened", "closed", "merged")
@@ -269,14 +260,9 @@ internal suspend fun fetchRecentActivity(
     http: HttpClient = client,
 ): List<ActivityItem> {
     return try {
-        val response = http.get("https://api.github.com/users/$username/events?per_page=100") {
-            bearerAuth(token)
-            accept(ContentType("application", "vnd.github+json"))
-        }
-        if (!response.status.isSuccess()) return emptyList()
-
+        val events = http.getJson("https://api.github.com/users/$username/events?per_page=100", token) ?: return emptyList()
         val now = Clock.System.now()
-        Json.parseToJsonElement(response.bodyAsText()).jsonArray
+        events.jsonArray
             .mapNotNull { activityEvent(it.jsonObject) }
             // Opening and merging a pull request are two events, but one line is enough.
             .distinctBy { it.detailUrl ?: it }
@@ -306,17 +292,19 @@ private data class ActivityEvent(
     )
 
     private suspend fun fetchText(url: String, token: String, http: HttpClient): String? = try {
-        val response = http.get(url) {
-            bearerAuth(token)
-            accept(ContentType("application", "vnd.github+json"))
-        }
-        if (!response.status.isSuccess()) null else {
-            val detail = Json.parseToJsonElement(response.bodyAsText()).jsonObject
-            detail.stringOrNull("title") ?: detail.objOrNull("commit")?.stringOrNull("message")?.lines()?.first()
-        }
+        val detail = http.getJson(url, token)?.jsonObject
+        detail?.stringOrNull("title") ?: detail?.objOrNull("commit")?.stringOrNull("message")?.lines()?.first()
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) { null }
+}
+
+private suspend fun HttpClient.getJson(url: String, token: String): JsonElement? {
+    val response = get(url) {
+        bearerAuth(token)
+        accept(ContentType("application", "vnd.github+json"))
+    }
+    return if (response.status.isSuccess()) Json.parseToJsonElement(response.bodyAsText()) else null
 }
 
 private fun activityEvent(event: JsonObject): ActivityEvent? {
@@ -356,8 +344,6 @@ internal fun relativeTime(iso: String, now: Instant): String {
         else           -> "${minutes / 1440}d"
     }
 }
-
-// ── JSON helpers ─────────────────────────────────────────────────────────────
 
 internal fun JsonObject.obj(key: String): JsonObject = getValue(key).jsonObject
 internal fun JsonObject.objOrNull(key: String): JsonObject? = get(key) as? JsonObject

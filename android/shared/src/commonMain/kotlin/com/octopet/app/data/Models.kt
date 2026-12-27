@@ -2,11 +2,7 @@ package com.octopet.app.data
 
 import kotlinx.datetime.LocalDate
 
-// ── Pet system ───────────────────────────────────────────────
-
-enum class PetFamily { OCTO, ROBO, SLIME }
-
-// Per-user mystery-box state. Created once at first OAuth sign-in and kept across sign-outs.
+/** Made at the first sign-in and kept across sign-outs. */
 data class PetProfile(
     val signupDate: LocalDate,
     val variantSeed: Long,
@@ -17,7 +13,13 @@ enum class PetStage(val label: String, val minContribs: Int) {
     SPROUT("sprout", 10),
     HATCHLING("hatchling", 50),
     FLEDGLING("fledgling", 200),
-    ELDER("elder", 500),
+    ELDER("elder", 500);
+
+    val title get() = "Stage ${ordinal + 1} · $label"
+    val next get() = entries.getOrNull(ordinal + 1)
+
+    fun progressTo(next: PetStage, contributions: Int): Float =
+        (contributions - minContribs).toFloat() / (next.minContribs - minContribs)
 }
 
 enum class PetMood { HAPPY, NEUTRAL, HUNGRY, SLEEPING, EXCITED }
@@ -25,39 +27,28 @@ enum class PetMood { HAPPY, NEUTRAL, HUNGRY, SLEEPING, EXCITED }
 fun stageForContribs(total: Int): PetStage =
     PetStage.entries.lastOrNull { total >= it.minContribs } ?: PetStage.EGG
 
-val PetStage.moodMessage: Map<PetMood, String>
-    get() = mapOf(
-        PetMood.HAPPY    to "Just shipped some commits. I feel great!",
-        PetMood.NEUTRAL  to "Hey — show me some code today?",
-        PetMood.HUNGRY   to "I'm getting hungry... feed me commits!",
-        PetMood.SLEEPING to "zzz... code a bit, I'll wake up.",
-        PetMood.EXCITED  to "LET'S GO! You're on fire today!",
-    )
-
-// ── User & stats ─────────────────────────────────────────────
-
 data class User(
     val username: String,
     val displayName: String,
     val joinedAt: String,
-)
+) {
+    val firstName get() = displayName.substringBefore(" ")
+}
 
 data class Stats(
-    val totalContributions: Int,
-    val currentStreak: Int,
-    val longestStreak: Int,
-    val thisWeek: Int,
-    val thisMonth: Int,
-    val commits: Int,
-    val prs: Int,
-    val issues: Int,
-    // Current calendar month — `prs` and `issues` above cover the last 12 months.
-    val prsThisMonth: Int,
-    val issuesThisMonth: Int,
-    val reviewsThisMonth: Int,
+    val totalContributions: Int = 0,
+    val currentStreak: Int = 0,
+    val longestStreak: Int = 0,
+    val thisWeek: Int = 0,
+    val thisMonth: Int = 0,
+    val commits: Int = 0,
+    val prs: Int = 0,
+    val issues: Int = 0,
+    // This calendar month. `prs` and `issues` above cover the last 12 months.
+    val prsThisMonth: Int = 0,
+    val issuesThisMonth: Int = 0,
+    val reviewsThisMonth: Int = 0,
 )
-
-// ── Goals ────────────────────────────────────────────────────
 
 /** What a goal can count. Saved by [name], so renaming an entry loses people's goals. */
 enum class GoalKind(val label: String, val unit: String, val period: String, val suggestedTarget: Int) {
@@ -76,18 +67,15 @@ enum class GoalKind(val label: String, val unit: String, val period: String, val
     }
 }
 
-/** At most one per [kind]. */
 data class Goal(val kind: GoalKind, val target: Int)
 
 val DEFAULT_GOALS = listOf(
     GoalKind.WEEK_CONTRIBUTIONS, GoalKind.STREAK, GoalKind.MONTH_PRS, GoalKind.MONTH_ISSUES,
 ).map { Goal(it, it.suggestedTarget) }
 
-/** Adds [goal], or changes the target of the one with the same kind. */
 fun List<Goal>.with(goal: Goal): List<Goal> =
     if (any { it.kind == goal.kind }) map { if (it.kind == goal.kind) goal else it } else this + goal
 
-/** For storage, such as "STREAK=30,MONTH_PRS=8". */
 internal fun List<Goal>.encode(): String = joinToString(",") { "${it.kind.name}=${it.target}" }
 
 /** Skips anything it can't read, such as a kind saved by a newer version. */
@@ -97,11 +85,9 @@ internal fun decodeGoals(text: String): List<Goal> = text.split(",").mapNotNull 
     if (kind != null && target != null && target > 0) Goal(kind, target) else null
 }
 
-// ── Badges ───────────────────────────────────────────────────
-
-enum class BadgeIcon {
-    SEED, FLAME, FLAME2, TROPHY, MERGE, MOON, GLOBE,
-    LIGHTNING, SUN, CROWN, HEART, EYE
+enum class BadgeIcon(val emoji: String) {
+    SEED("🌱"), FLAME("🔥"), FLAME2("💥"), TROPHY("🏆"), MERGE("⟲"), MOON("🌙"), GLOBE("🌐"),
+    LIGHTNING("⚡"), SUN("☀️"), CROWN("👑"), HEART("❤️"), EYE("👁")
 }
 
 data class Badge(
@@ -121,8 +107,6 @@ sealed interface BadgesState {
     data class Failed(val message: String) : BadgesState
 }
 
-// ── Activity feed ────────────────────────────────────────────
-
 enum class ActivityKind { COMMIT, PR, ISSUE }
 
 data class ActivityItem(
@@ -132,16 +116,12 @@ data class ActivityItem(
     val timeAgo: String,
 )
 
-// ── App state ────────────────────────────────────────────────
-
 data class AppState(
-    val family: PetFamily = PetFamily.OCTO,
     val stage: PetStage = PetStage.EGG,
     val mood: PetMood = PetMood.HAPPY,
-    val stats: Stats = MockData.stats,
-    val onboarded: Boolean = false,
-    // Contributions made on/after the user's Octopet sign-up date — drives stage progression.
+    val stats: Stats = Stats(),
+    // Since the Octopet sign-up. The stage depends on this, so older work never hatches the egg.
     val petContributions: Int = 0,
-    // Seed for per-user color/accent variation. 0 = default palette.
+    // Picks the pet's colors. 0 is the default palette.
     val variantSeed: Long = 0L,
 )

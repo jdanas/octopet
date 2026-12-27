@@ -6,24 +6,24 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.*
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideInVertically
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.*
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
@@ -37,6 +37,8 @@ import androidx.compose.ui.unit.sp
 import com.octopet.app.data.AppState
 import com.octopet.app.data.PetMood
 import com.octopet.app.data.PetStage
+import com.octopet.app.ui.components.PrimaryButton
+import com.octopet.app.ui.components.QuietButton
 import com.octopet.app.ui.creature.OctoPet
 import com.octopet.app.ui.creature.PALETTES
 import com.octopet.app.ui.creature.PetAnimator
@@ -52,7 +54,6 @@ private const val FIRST_CRACK_MS = 5000L
 private const val NEXT_CRACK_MS = 2500L
 private const val LAST_CRACK_MS = 900L
 
-/** The egg opens, tap by tap, and shows the pet in its color for the first time. */
 @Composable
 internal fun HatchScreen(
     state: AppState,
@@ -61,7 +62,6 @@ internal fun HatchScreen(
 ) {
     val variant = remember(state.variantSeed) { variantFor(state.variantSeed) }
     val haptics = LocalHapticFeedback.current
-    // Kept when the phone turns, so the pet doesn't go back into its egg.
     var cracks by rememberSaveable { mutableIntStateOf(0) }
     var hatched by rememberSaveable { mutableStateOf(false) }
     val pet = remember { PetAnimator(if (hatched) state.stage else PetStage.EGG, PetMood.HAPPY) }
@@ -104,25 +104,7 @@ internal fun HatchScreen(
         ) {
             Spacer(Modifier)
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Crossfade(hatched) { done ->
-                    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            if (done) "It hatched!" else "Your egg is moving",
-                            color = Ink,
-                            fontSize = if (compact) 24.sp else 34.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = (-1).sp,
-                            textAlign = TextAlign.Center,
-                        )
-                        Spacer(Modifier.height(if (compact) 2.dp else 8.dp))
-                        Text(
-                            if (done) "Meet your ${variant.name} octopet, one of ${PALETTES.size} colors." else "Tap it to help it out.",
-                            color = InkSoft,
-                            fontSize = if (compact) 14.sp else 16.sp,
-                            textAlign = TextAlign.Center,
-                        )
-                    }
-                }
+                HatchTitle(hatched, variant.name, compact)
                 Spacer(Modifier.height(if (compact) 0.dp else 40.dp))
                 Box(contentAlignment = Alignment.Center) {
                     Rays(shown = hatched, color = variant.body, size = petSize)
@@ -148,16 +130,15 @@ internal fun HatchScreen(
                     visible = hatched,
                     enter = fadeIn(tween(400, delayMillis = 900)) + slideInVertically(tween(400, delayMillis = 900)) { it / 3 },
                 ) {
-                    val home = @Composable { TextButton(onClick = onDone) { Text("Go to Home", color = InkMuted, fontSize = 14.sp) } }
                     if (compact) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.weight(1f)) { PrimaryButton("See its pet card", onClick = onShowCard) }
-                            home()
+                            QuietButton("Go to Home", onClick = onDone)
                         }
                     } else {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             PrimaryButton("See its pet card", onClick = onShowCard)
-                            home()
+                            QuietButton("Go to Home", onClick = onDone)
                         }
                     }
                 }
@@ -167,39 +148,52 @@ internal fun HatchScreen(
 }
 
 @Composable
-internal fun PrimaryButton(label: String, enabled: Boolean = true, onClick: () -> Unit) {
-    Button(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = Modifier.fillMaxWidth().height(56.dp),
-        shape = RoundedCornerShape(28.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = Ink, contentColor = Paper),
-    ) {
-        Text(label, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+private fun HatchTitle(hatched: Boolean, color: String, compact: Boolean) {
+    Crossfade(hatched) { done ->
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                if (done) "It hatched!" else "Your egg is moving",
+                color = Ink,
+                fontSize = if (compact) 24.sp else 34.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = (-1).sp,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(if (compact) 2.dp else 8.dp))
+            Text(
+                if (done) "Meet your $color octopet, one of ${PALETTES.size} colors." else "Tap it to help it out.",
+                color = InkSoft,
+                fontSize = if (compact) 14.sp else 16.sp,
+                textAlign = TextAlign.Center,
+            )
+        }
     }
 }
 
-/** Beams of light that turn slowly behind the pet, and fade out towards their ends. */
 @Composable
 private fun Rays(shown: Boolean, color: Color, size: Dp) {
     val reach by animateFloatAsState(if (shown) 1f else 0f, spring(dampingRatio = 0.6f, stiffness = 120f))
     val angle by rememberInfiniteTransition().animateFloat(0f, 360f, infiniteRepeatable(tween(40_000, easing = LinearEasing)))
-    Canvas(Modifier.size(size)) {
-        val length = this.size.width * 0.85f * reach
-        if (length <= 0f) return@Canvas
-        val beam = Brush.radialGradient(listOf(color.copy(alpha = 0.32f), Color.Transparent), center, length)
-        rotate(angle) {
-            for (i in 0 until RAYS) {
-                val a = 2f * PI.toFloat() * i / RAYS
-                val half = PI.toFloat() / RAYS * 0.5f
-                val ray = Path().apply {
-                    moveTo(center.x, center.y)
-                    for (edge in listOf(a - half, a + half)) (center + Offset(cos(edge), sin(edge)) * length).let { lineTo(it.x, it.y) }
-                    close()
-                }
-                drawPath(ray, beam)
-            }
+    // The beams are built once at full length, then only turned and scaled on each frame.
+    Spacer(Modifier.size(size).drawWithCache {
+        val center = Offset(this.size.width / 2f, this.size.height / 2f)
+        val length = this.size.width * 0.85f
+        val beams = beams(center, length)
+        val light = Brush.radialGradient(listOf(color.copy(alpha = 0.32f), Color.Transparent), center, length)
+        onDrawBehind {
+            if (reach > 0f) rotate(angle) { scale(reach) { drawPath(beams, light) } }
         }
+    })
+}
+
+private fun beams(center: Offset, length: Float) = Path().apply {
+    val step = 2f * PI.toFloat() / RAYS
+    fun edge(angle: Float) = lineTo(center.x + cos(angle) * length, center.y + sin(angle) * length)
+    for (i in 0 until RAYS) {
+        moveTo(center.x, center.y)
+        edge(step * (i - 0.25f))
+        edge(step * (i + 0.25f))
+        close()
     }
 }
 

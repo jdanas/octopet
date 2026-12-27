@@ -1,16 +1,16 @@
 # Octo-pet
 
-A GitHub contribution companion pet app for **iOS** and **Android**, built with **Kotlin Multiplatform** and **Compose Multiplatform**.
+A pet that lives on your GitHub contributions, for **iOS** and **Android**, built with **Kotlin Multiplatform** and **Compose Multiplatform**.
 
-Push code, open pull requests, and keep your streak going to hatch your mystery egg, earn commit XP and levels, hit custom goals, and unlock achievements from your real GitHub history.
+Your GitHub contributions hatch the egg and grow the pet. Commits earn XP, and your history unlocks badges.
 
 ## Features
 
-- **GitHub OAuth Device Flow** — sign in without pasting a personal access token; the token is stored in Keychain on iOS and encrypted with Android Keystore in a backup-excluded DataStore on Android.
-- **Mystery-box pet & evolution** — each account rolls a deterministic color variant at sign-up and evolves across 5 stages (*Egg → Sprout → Hatchling → Fledgling → Elder*) based on post-signup contributions.
-- **Interactive companion & celebrations** — tap, pet, or wake up your Octo-pet with physics-driven animations; it eats new contributions and celebrates reached goals and level-ups.
-- **Commit XP & levels** — commits on default branches are scored by kind and size, saved in a persistent per-account ledger so earned XP never goes down.
-- **Custom goals & real GitHub badges** — track weekly contributions, streaks, and monthly PRs, issues, and reviews alongside 12 achievements computed from your GitHub account history.
+- **GitHub sign-in.** You enter a short code on GitHub instead of pasting a token. The token is kept in the Keychain on iOS. On Android it is encrypted with the Android Keystore and left out of backups.
+- **Mystery egg.** Each account gets one of 8 colors at sign-up. The pet grows through 5 stages (egg, sprout, hatchling, fledgling, elder) on the contributions you make after signing up.
+- **A pet that reacts.** Tap it, pet it or wake it up. It eats new contributions and celebrates goals and level-ups.
+- **Commit XP and levels.** Commits on default branches are scored by kind and size. Earned XP is saved per account and never goes down.
+- **Goals and badges.** Track weekly contributions, streaks, and monthly PRs, issues and reviews. The 12 badges come from your whole GitHub history.
 
 ## Repository layout
 

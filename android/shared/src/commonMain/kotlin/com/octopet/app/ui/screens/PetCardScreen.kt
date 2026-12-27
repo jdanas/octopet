@@ -4,10 +4,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.*
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -19,11 +18,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -33,8 +29,7 @@ import com.octopet.app.data.AppState
 import com.octopet.app.data.PetMood
 import com.octopet.app.data.PetStage
 import com.octopet.app.data.User
-import com.octopet.app.ui.components.PaperBg
-import com.octopet.app.ui.components.StageBadge
+import com.octopet.app.ui.components.*
 import com.octopet.app.ui.creature.OctoPet
 import com.octopet.app.ui.creature.PetAnimator
 import com.octopet.app.ui.creature.variantFor
@@ -47,7 +42,6 @@ import kotlin.random.Random
 /** In pixels, so that the picture is sharp whatever screen it was made on. */
 internal const val PICTURE_WIDTH = 1080
 
-/** Shows the pet card, and shares a picture of it. */
 @Composable
 internal fun PetCardScreen(
     state: AppState,
@@ -70,22 +64,9 @@ internal fun PetCardScreen(
                 .padding(horizontal = 24.dp, vertical = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+            SpreadRow {
                 Text("Pet card", color = Ink, fontSize = 22.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp)
-                IconButton(
-                    onClick = onClose,
-                    modifier = Modifier
-                        .semantics { contentDescription = "Close" }
-                        .size(40.dp)
-                        .border(1.dp, PaperLine, CircleShape)
-                        .background(Color.White, CircleShape),
-                ) {
-                    Text("✕", fontSize = 16.sp, color = Ink)
-                }
+                CircleButton("✕", "Close", onClose)
             }
             Spacer(Modifier.height(24.dp))
             // The corners are rounded only on screen. Apps that drop transparency would turn them black in the picture.
@@ -151,13 +132,9 @@ private fun PetCard(state: AppState, user: User, level: Int?) {
             .padding(20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        SpreadRow {
             Text("Octo-pet", color = Ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-            StageBadge(stage = state.stage.label, stageIndex = state.stage.ordinal)
+            StageBadge(state.stage)
         }
         Spacer(Modifier.height(16.dp))
         OctoPet(
@@ -176,14 +153,7 @@ private fun PetCard(state: AppState, user: User, level: Int?) {
             fontWeight = FontWeight.Bold,
             letterSpacing = (-0.8).sp,
         )
-        Text(
-            "raised by @${user.username}",
-            color = InkSoft,
-            fontFamily = JetBrainsMono,
-            fontSize = 13.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        MonoText("raised by @${user.username}", 13.sp, color = InkSoft, maxLines = 1)
         Spacer(Modifier.height(20.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             CardStat("${state.petContributions}", "contributions", Modifier.weight(1.25f))
@@ -202,7 +172,7 @@ private fun CardStat(value: String, label: String, modifier: Modifier) {
             .padding(vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(value, color = Ink, fontSize = 20.sp, fontWeight = FontWeight.Bold, fontFamily = JetBrainsMono)
+        StatNumber(value, 20.sp)
         Text(label, color = InkMuted, fontSize = 11.sp, textAlign = TextAlign.Center, maxLines = 1)
     }
 }

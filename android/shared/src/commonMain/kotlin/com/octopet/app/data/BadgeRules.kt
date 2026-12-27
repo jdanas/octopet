@@ -1,8 +1,6 @@
 package com.octopet.app.data
 
-// Plain Kotlin only, so other platforms can share these rules. Dates are ISO "yyyy-MM-dd" strings.
-
-/** Everything the badge rules look at. Covers the whole account history, not just 12 months. */
+/** What the badge rules look at, for the whole account history. Dates are ISO "yyyy-MM-dd" strings. */
 data class BadgeHistory(
     val dailyContributions: Map<String, Int>,
     val mergedPrs: Int,
@@ -18,8 +16,7 @@ data class BadgeHistory(
     val commitsScanned: Boolean = true,
 )
 
-// Take ISO timestamps like 2026-03-20T02:35:26+08:00. The hour is read as written, which is the
-// author's local time, because Git records the time zone on each commit.
+// Git writes the time in the author's own time zone, as in 2026-03-20T02:35:26+08:00, so the hour is used as it is.
 internal fun isNightCommit(authoredAt: String) = hourOf(authoredAt) < 4
 internal fun isEarlyCommit(authoredAt: String) = hourOf(authoredAt) in 4..5
 private fun hourOf(timestamp: String) = timestamp.substring(11, 13).toInt()
@@ -27,21 +24,18 @@ private fun hourOf(timestamp: String) = timestamp.substring(11, 13).toInt()
 /** Days since 1970-01-01 for an ISO date, so consecutive days differ by exactly 1. */
 internal fun epochDay(date: String): Int {
     val (year, month, day) = date.split("-").map { it.toInt() }
-    // Count years from March so the leap day falls at the end.
     val y = if (month <= 2) year - 1 else year
     val dayOfYear = (153 * ((month + 9) % 12) + 2) / 5 + day - 1
     return 365 * y + y / 4 - y / 100 + y / 400 + dayOfYear - 719_468
 }
 
-private val MONTHS = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+internal val MONTHS = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
-/** "2026-01-08" to "Jan 8, 2026". */
 internal fun badgeDate(date: String): String {
     val (year, month, day) = date.split("-").map { it.toInt() }
     return "${MONTHS[month - 1]} $day, $year"
 }
 
-/** First day on which the running total of contributions reached [target]. */
 internal fun dateTotalReached(days: Map<String, Int>, target: Int): String? {
     var total = 0
     for ((date, count) in days.entries.sortedBy { it.key }) {
@@ -51,7 +45,6 @@ internal fun dateTotalReached(days: Map<String, Int>, target: Int): String? {
     return null
 }
 
-/** First day that completed a run of [length] consecutive days with contributions. */
 internal fun dateStreakReached(days: Map<String, Int>, length: Int): String? {
     var run = 0
     var previous: Int? = null
@@ -66,14 +59,12 @@ internal fun dateStreakReached(days: Map<String, Int>, length: Int): String? {
 }
 
 fun computeBadges(h: BadgeHistory): List<Badge> {
-    val days     = h.dailyContributions
-    val petDays  = days.filterKeys { it >= h.petSignupDate }
+    val days    = h.dailyContributions
+    val petDays = days.filterKeys { it >= h.petSignupDate }
 
-    // Badges whose earn date is known: earned exactly when there is a date.
     fun dated(id: String, name: String, desc: String, icon: BadgeIcon, date: String?) =
         Badge(id, name, desc, icon, earned = date != null, date = date?.let(::badgeDate))
 
-    // GitHub only gives a total for these, so they have no earn date.
     fun counted(id: String, name: String, desc: String, icon: BadgeIcon, count: Int, target: Int) =
         Badge(id, name, desc, icon, earned = count >= target)
 

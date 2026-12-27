@@ -1,11 +1,10 @@
 package com.octopet.app.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -47,67 +46,29 @@ fun GoalsScreen(goals: List<Goal>, stats: Stats, onGoalsChange: (List<Goal>) -> 
         )
     }
 
-    PaperBg {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .systemBarsPadding()
-                .padding(bottom = 100.dp),
-        ) {
-            // Header
-            Column(Modifier.padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 20.dp)) {
-                Text(
-                    "Your targets",
-                    color = InkMuted,
-                    fontFamily = JetBrainsMono,
-                    fontSize = 13.sp,
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "Goals",
-                    color = Ink,
-                    fontSize = 32.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = (-0.8).sp,
-                )
+    ScreenColumn {
+        ScreenHeader("Your targets", "Goals", Modifier.padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 20.dp))
+        goals.find { it.kind == GoalKind.WEEK_CONTRIBUTIONS }?.let {
+            WeeklyHero(done = stats.thisWeek, target = it.target)
+            Spacer(Modifier.height(16.dp))
+        }
+        Column(Modifier.padding(horizontal = 16.dp), Arrangement.spacedBy(10.dp)) {
+            if (goals.isEmpty()) Text(
+                "No goals yet. Add one to give your pet something to cheer for.",
+                modifier = Modifier.padding(horizontal = 8.dp),
+                color = InkMuted,
+                fontSize = 14.sp,
+            )
+            goals.forEach { goal ->
+                GoalCard(goal, goal.kind.progress(stats), onClick = { editing = goal })
             }
-
-            goals.find { it.kind == GoalKind.WEEK_CONTRIBUTIONS }?.let {
-                WeeklyHero(done = stats.thisWeek, target = it.target)
-                Spacer(Modifier.height(16.dp))
-            }
-
-            // Goal cards
-            Column(
-                modifier = Modifier.padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+            if (unused.isNotEmpty()) OutlinedButton(
+                onClick = { adding = true },
+                modifier = Modifier.fillMaxWidth().height(56.dp),
+                shape = RoundedCornerShape(20.dp),
+                border = BorderStroke(1.dp, PaperLine),
             ) {
-                if (goals.isEmpty()) {
-                    Text(
-                        "No goals yet. Add one to give your pet something to cheer for.",
-                        color = InkMuted,
-                        fontSize = 14.sp,
-                        modifier = Modifier.padding(horizontal = 8.dp),
-                    )
-                }
-                goals.forEach { goal ->
-                    GoalCard(goal, goal.kind.progress(stats), onClick = { editing = goal })
-                }
-
-                // Every kind can be used once, so there is nothing left to add after the last.
-                if (unused.isNotEmpty()) OutlinedButton(
-                    onClick = { adding = true },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(56.dp),
-                    shape = RoundedCornerShape(20.dp),
-                    border = ButtonDefaults.outlinedButtonBorder(enabled = true).copy(
-                        brush = androidx.compose.ui.graphics.SolidColor(PaperLine),
-                    ),
-                ) {
-                    Text("+ Add a goal", color = InkMuted, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                }
+                Text("+ Add a goal", color = InkMuted, fontSize = 14.sp, fontWeight = FontWeight.Medium)
             }
         }
     }
@@ -115,61 +76,27 @@ fun GoalsScreen(goals: List<Goal>, stats: Stats, onGoalsChange: (List<Goal>) -> 
 
 @Composable
 private fun WeeklyHero(done: Int, target: Int) {
-    OctoCard(
-        modifier = Modifier
-            .padding(horizontal = 16.dp)
-            .fillMaxWidth(),
-        tone = CardTone.BUTTER,
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(20.dp),
-        ) {
-            RingProgress(
-                value = done.toFloat() / target,
-                size = 96.dp,
-                strokeWidth = 10.dp,
-                color = Butter,
-                track = Butter.copy(alpha = 0.3f),
-            ) {
+    val headline = when {
+        done >= target       -> "Goal crushed!"
+        done >= target * 0.8 -> "Nearly there"
+        done == 0            -> "Let's go!"
+        else                 -> "Keep going"
+    }
+    OctoCard(Modifier.screenWidth(), CardTone.BUTTER) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+            RingProgress(done.toFloat() / target, Butter) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        "$done",
-                        color = Ink,
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = JetBrainsMono,
-                        lineHeight = 22.sp,
-                    )
-                    Text(
-                        "of $target",
-                        color = InkMuted,
-                        fontFamily = JetBrainsMono,
-                        fontSize = 10.sp,
-                    )
+                    Text("$done", color = Ink, fontSize = 22.sp, fontWeight = FontWeight.Bold, fontFamily = JetBrainsMono, lineHeight = 22.sp)
+                    MonoText("of $target", 10.sp)
                 }
             }
             Column {
                 Text("Last 7 days", color = InkSoft, fontWeight = FontWeight.Medium, fontSize = 13.sp)
                 Spacer(Modifier.height(2.dp))
-                val weeklyHeadline = when {
-                    done >= target -> "Goal crushed!"
-                    done >= target * 0.8 -> "Nearly there"
-                    done == 0 -> "Let's go!"
-                    else -> "Keep going"
-                }
-                Text(
-                    weeklyHeadline,
-                    color = Ink,
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = (-0.4).sp,
-                )
+                Text(headline, color = Ink, fontSize = 22.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.4).sp)
                 Spacer(Modifier.height(4.dp))
-                val remaining = (target - done).coerceAtLeast(0)
                 Text(
-                    if (remaining == 0) "You hit your weekly target!"
-                    else "$remaining more to hit your goal.",
+                    if (done >= target) "You hit your weekly target!" else "${target - done} more to hit your goal.",
                     color = InkMuted,
                     fontSize = 13.sp,
                 )
@@ -180,50 +107,28 @@ private fun WeeklyHero(done: Int, target: Int) {
 
 @Composable
 private fun GoalCard(goal: Goal, current: Int, onClick: () -> Unit) {
-    val pct = (current.toFloat() / goal.target).coerceIn(0f, 1f)
-    val done = current >= goal.target
-
-    OctoCard(modifier = Modifier.fillMaxWidth(), onClick = onClick) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.Top,
-        ) {
+    OctoCard(Modifier.fillMaxWidth(), onClick = onClick) {
+        SpreadRow(verticalAlignment = Alignment.Top) {
             Column {
-                Text(goal.kind.label, color = Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                CardTitle(goal.kind.label)
                 Spacer(Modifier.height(2.dp))
-                Text(goal.kind.period, color = InkMuted, fontFamily = JetBrainsMono, fontSize = 12.sp)
+                MonoText(goal.kind.period, 12.sp)
             }
             Column(horizontalAlignment = Alignment.End) {
                 Row(verticalAlignment = Alignment.Bottom) {
-                    Text(
-                        "$current",
-                        color = Ink,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = JetBrainsMono,
-                    )
-                    Text(
-                        "/${goal.target}",
-                        color = InkFaint,
-                        fontSize = 18.sp,
-                        fontFamily = JetBrainsMono,
-                    )
+                    StatNumber("$current", 18.sp)
+                    MonoText("/${goal.target}", 18.sp, color = InkFaint)
                 }
                 Text(goal.kind.unit, color = InkMuted, fontSize = 11.sp)
             }
         }
         Spacer(Modifier.height(10.dp))
-        OctoProgressBar(
-            value = pct,
-            color = if (done) Moss else Ink,
-        )
+        OctoProgressBar(current.toFloat() / goal.target, if (current >= goal.target) Moss else Ink)
     }
 }
 
 private const val MAX_TARGET_DIGITS = 4
 
-/** Adds a goal of one of [kinds], or edits [goal]. */
 @Composable
 private fun GoalDialog(
     kinds: List<GoalKind>,
@@ -281,8 +186,8 @@ private fun GoalDialog(
         },
         dismissButton = {
             Row {
-                if (goal != null) TextButton(onClick = onRemove) { Text("Remove", color = Coral) }
-                TextButton(onClick = onDismiss) { Text("Cancel", color = InkMuted) }
+                if (goal != null) QuietButton("Remove", color = Coral, onClick = onRemove)
+                QuietButton("Cancel", onClick = onDismiss)
             }
         },
     )

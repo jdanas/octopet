@@ -19,80 +19,75 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.octopet.app.data.*
-import com.octopet.app.ui.components.OctoCard
-import com.octopet.app.ui.components.OctoProgressBar
+import com.octopet.app.ui.components.*
 import com.octopet.app.ui.theme.*
 import kotlinx.coroutines.delay
 
 private const val GAIN_SHOWN_MS = 6000L
 
-/** The level, how far the next one is, and what the latest commits earned. */
 @Composable
-fun XpCard(
-    xp: XpProgress?,
-    gain: XpGain?,
-    failed: Boolean,
-    onGainShown: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
+fun XpCard(xp: XpProgress?, gain: XpGain?, failed: Boolean, onGainShown: () -> Unit) {
     LaunchedEffect(gain) {
         if (gain != null) {
             delay(GAIN_SHOWN_MS)
             onGainShown()
         }
     }
-    OctoCard(modifier = modifier.fillMaxWidth()) {
+    OctoCard(Modifier.screenWidth()) {
         if (xp == null) {
-            Text("Commit XP", color = Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            CardTitle("Commit XP")
             Spacer(Modifier.height(6.dp))
             Note(if (failed) "Couldn't score your commits. Pull down to try again." else "Scoring your commits…")
             return@OctoCard
         }
-
-        // Counts up from the old total, so new XP is seen arriving.
-        var target by remember { mutableIntStateOf(xp.total - (gain?.xp ?: 0)) }
-        LaunchedEffect(xp.total) { target = xp.total }
-        val shown = XpProgress(animateIntAsState(target, tween(1200)).value)
-
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Box(Modifier.size(44.dp).clip(CircleShape).background(Lavender), contentAlignment = Alignment.Center) {
-                Text("${shown.level}", color = Paper, fontSize = 18.sp, fontWeight = FontWeight.Bold, fontFamily = JetBrainsMono)
-            }
-            Column(Modifier.weight(1f)) {
-                Text("Level ${shown.level}", color = Ink, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                Text(
-                    "${shown.levelSize - shown.intoLevel} XP to level ${shown.level + 1}",
-                    color = InkMuted, fontSize = 12.sp, fontFamily = JetBrainsMono,
-                )
-            }
-            Text("${shown.total} XP", color = InkSoft, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, fontFamily = JetBrainsMono)
-        }
-        Spacer(Modifier.height(10.dp))
-        OctoProgressBar(value = shown.intoLevel.toFloat() / shown.levelSize, color = Lavender)
-
+        LevelProgress(xp.total, gained = gain?.xp ?: 0)
         AnimatedVisibility(gain != null) {
             // Keeps the words while the banner closes.
             val last = remember { mutableStateOf(gain) }
             if (gain != null) last.value = gain
             last.value?.let { GainBanner(it) }
         }
-
         Spacer(Modifier.height(10.dp))
         if (xp.recent.isEmpty()) {
             Note(if (failed) "Couldn't check for new commits. Pull down to try again." else "Push a commit to earn XP. Bigger, more useful commits earn more.")
         }
-        var openCommit by remember { mutableStateOf<String?>(null) }
-        xp.recent.forEachIndexed { i, commit ->
-            if (i > 0) HorizontalDivider(color = PaperLine, thickness = 1.dp)
-            CommitRow(commit, open = openCommit == commit.id) {
-                openCommit = if (openCommit == commit.id) null else commit.id
+        CommitList(xp.recent)
+    }
+}
+
+/** Counts up from the old total. A component of its own, so that counting redraws only this part of the card. */
+@Composable
+private fun LevelProgress(total: Int, gained: Int) {
+    var target by remember { mutableIntStateOf(total - gained) }
+    LaunchedEffect(total) { target = total }
+    val shown = XpProgress(animateIntAsState(target, tween(1200)).value)
+
+    Column {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(Modifier.size(44.dp).clip(CircleShape).background(Lavender), contentAlignment = Alignment.Center) {
+                MonoText("${shown.level}", 18.sp, color = Paper, weight = FontWeight.Bold)
             }
+            Column(Modifier.weight(1f)) {
+                Text("Level ${shown.level}", color = Ink, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                MonoText("${shown.levelSize - shown.intoLevel} XP to level ${shown.level + 1}", 12.sp)
+            }
+            MonoText("${shown.total} XP", 13.sp, color = InkSoft, weight = FontWeight.SemiBold)
         }
+        Spacer(Modifier.height(10.dp))
+        OctoProgressBar(shown.intoLevel.toFloat() / shown.levelSize, Lavender)
     }
 }
 
 @Composable
-private fun Note(text: String) = Text(text, color = InkMuted, fontSize = 13.sp, lineHeight = 19.sp)
+private fun CommitList(commits: List<ScoredCommit>) {
+    var openCommit by remember { mutableStateOf<String?>(null) }
+    commits.forEachIndexed { i, commit ->
+        if (i > 0) HorizontalDivider(color = PaperLine)
+        CommitRow(commit, open = openCommit == commit.id) {
+            openCommit = if (openCommit == commit.id) null else commit.id
+        }
+    }
+}
 
 @Composable
 private fun GainBanner(gain: XpGain) {
@@ -123,18 +118,14 @@ private fun CommitRow(commit: ScoredCommit, open: Boolean, onClick: () -> Unit) 
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Column(Modifier.weight(1f)) {
                 Text(commit.title, color = Ink, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(
-                    "${commit.repo} · ${commit.timeAgo} ago",
-                    color = InkMuted, fontSize = 11.sp, fontFamily = JetBrainsMono,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
+                MonoText("${commit.repo} · ${commit.timeAgo} ago", 11.sp, maxLines = 1)
             }
             Text(
                 rating.label,
                 modifier = Modifier.clip(CircleShape).background(tint).padding(horizontal = 8.dp, vertical = 3.dp),
                 color = ink, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
             )
-            Text("+${commit.xp}", color = Ink, fontSize = 14.sp, fontWeight = FontWeight.Bold, fontFamily = JetBrainsMono)
+            StatNumber("+${commit.xp}", 14.sp)
         }
         AnimatedVisibility(open) {
             Text(commit.score.explain(), Modifier.padding(top = 4.dp), color = InkSoft, fontSize = 12.sp, lineHeight = 17.sp)
