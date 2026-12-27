@@ -7,6 +7,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 import com.octopet.app.resources.Res
 import com.octopet.app.resources.jetbrains_mono_bold
@@ -50,81 +51,26 @@ internal fun rememberJetBrainsMonoFontFamily(): FontFamily {
     }
 }
 
-internal fun octopetTypography(spaceGrotesk: FontFamily): Typography {
+internal fun octopetTypography(font: FontFamily): Typography {
+    fun style(size: Int, lineHeight: Int, weight: FontWeight, spacing: TextUnit = TextUnit.Unspecified) =
+        TextStyle(fontFamily = font, fontWeight = weight, fontSize = size.sp, lineHeight = lineHeight.sp, letterSpacing = spacing)
+
     val base = Typography()
     return base.copy(
-        displayLarge = TextStyle(
-            fontFamily = spaceGrotesk,
-            fontWeight = FontWeight.Bold,
-            fontSize = 40.sp,
-            lineHeight = 44.sp,
-            letterSpacing = (-1.2).sp,
-        ),
-        displayMedium = base.displayMedium.copy(fontFamily = spaceGrotesk),
-        displaySmall = base.displaySmall.copy(fontFamily = spaceGrotesk),
-        headlineLarge = TextStyle(
-            fontFamily = spaceGrotesk,
-            fontWeight = FontWeight.Bold,
-            fontSize = 32.sp,
-            lineHeight = 36.sp,
-            letterSpacing = (-0.8).sp,
-        ),
-        headlineMedium = TextStyle(
-            fontFamily = spaceGrotesk,
-            fontWeight = FontWeight.Bold,
-            fontSize = 26.sp,
-            lineHeight = 30.sp,
-            letterSpacing = (-0.5).sp,
-        ),
-        headlineSmall = base.headlineSmall.copy(fontFamily = spaceGrotesk),
-        titleLarge = TextStyle(
-            fontFamily = spaceGrotesk,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 22.sp,
-            lineHeight = 26.sp,
-            letterSpacing = (-0.4).sp,
-        ),
-        titleMedium = TextStyle(
-            fontFamily = spaceGrotesk,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 17.sp,
-            lineHeight = 22.sp,
-        ),
-        titleSmall = base.titleSmall.copy(fontFamily = spaceGrotesk),
-        bodyLarge = TextStyle(
-            fontFamily = spaceGrotesk,
-            fontWeight = FontWeight.Normal,
-            fontSize = 16.sp,
-            lineHeight = 24.sp,
-        ),
-        bodyMedium = TextStyle(
-            fontFamily = spaceGrotesk,
-            fontWeight = FontWeight.Normal,
-            fontSize = 14.sp,
-            lineHeight = 20.sp,
-        ),
-        bodySmall = TextStyle(
-            fontFamily = spaceGrotesk,
-            fontWeight = FontWeight.Normal,
-            fontSize = 12.sp,
-            lineHeight = 16.sp,
-        ),
-        labelLarge = base.labelLarge.copy(fontFamily = spaceGrotesk),
-        labelMedium = base.labelMedium.copy(fontFamily = spaceGrotesk),
-        labelSmall = TextStyle(
-            fontFamily = spaceGrotesk,
-            fontWeight = FontWeight.Medium,
-            fontSize = 11.sp,
-            lineHeight = 14.sp,
-            letterSpacing = 0.4.sp,
-        ),
+        displayLarge   = style(40, 44, FontWeight.Bold, (-1.2).sp),
+        displayMedium  = base.displayMedium.copy(fontFamily = font),
+        displaySmall   = base.displaySmall.copy(fontFamily = font),
+        headlineLarge  = style(32, 36, FontWeight.Bold, (-0.8).sp),
+        headlineMedium = style(26, 30, FontWeight.Bold, (-0.5).sp),
+        headlineSmall  = base.headlineSmall.copy(fontFamily = font),
+        titleLarge     = style(22, 26, FontWeight.SemiBold, (-0.4).sp),
+        titleMedium    = style(17, 22, FontWeight.SemiBold),
+        titleSmall     = base.titleSmall.copy(fontFamily = font),
+        bodyLarge      = style(16, 24, FontWeight.Normal),
+        bodyMedium     = style(14, 20, FontWeight.Normal),
+        bodySmall      = style(12, 16, FontWeight.Normal),
+        labelLarge     = base.labelLarge.copy(fontFamily = font),
+        labelMedium    = base.labelMedium.copy(fontFamily = font),
+        labelSmall     = style(11, 14, FontWeight.Medium, 0.4.sp),
     )
 }
-
-// Convenience style for monospace stats
-val MonoStyle: TextStyle
-    @Composable get() = TextStyle(
-        fontFamily = JetBrainsMono,
-        fontWeight = FontWeight.Medium,
-        fontSize = 14.sp,
-    )

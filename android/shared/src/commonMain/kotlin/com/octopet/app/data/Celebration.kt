@@ -3,7 +3,6 @@ package com.octopet.app.data
 /** What the pet has already reacted to, saved so that work done while the app was closed still counts as new. */
 data class Seen(val petContributions: Int, val reachedGoals: Set<GoalKind>)
 
-/** Something for the pet to celebrate. At least one of the three says so. */
 data class Celebration(
     val newContributions: Int,
     val goals: List<Goal>,
@@ -29,7 +28,6 @@ fun celebrationSince(before: Seen?, goals: List<Goal>, state: AppState): Celebra
     return if (more == 0 && reached.isEmpty()) null else Celebration(more, reached, hatched)
 }
 
-/** For storage, such as "12;STREAK,MONTH_PRS". */
 internal fun Seen.encode(): String = "$petContributions;${reachedGoals.joinToString(",") { it.name }}"
 
 internal fun decodeSeen(text: String): Seen? {

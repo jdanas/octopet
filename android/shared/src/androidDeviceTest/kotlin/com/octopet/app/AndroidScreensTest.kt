@@ -53,11 +53,11 @@ class AndroidScreensTest {
                 stage = PetStage.HATCHLING,
                 mood = PetMood.HAPPY,
                 stats = MockData.stats,
-                onboarded = true,
                 petContributions = 84,
                 variantSeed = 42L,
             ),
             user = MockData.user,
+            grid = MockData.generateContributionGrid(),
             activity = listOf(
                 ActivityItem(ActivityKind.COMMIT, "octopet", "feat: wire bundled fonts", "2h"),
                 ActivityItem(ActivityKind.PR, "octopet", "Add Android emulator checks", "1d"),

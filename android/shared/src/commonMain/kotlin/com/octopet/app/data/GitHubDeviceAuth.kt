@@ -37,32 +37,24 @@ sealed class AuthPollResult {
     object Expired : AuthPollResult()
 }
 
-suspend fun requestDeviceCode(http: HttpClient = client): ApiResult<DeviceCodeResponse> =
-    try {
-        val response = http.postForm(
-            "https://github.com/login/device/code",
-            "client_id" to GITHUB_CLIENT_ID,
-            "scope" to DEVICE_SCOPE,
+suspend fun requestDeviceCode(http: HttpClient = client): ApiResult<DeviceCodeResponse> = catching {
+    val response = http.postForm(
+        "https://github.com/login/device/code",
+        "client_id" to GITHUB_CLIENT_ID,
+        "scope" to DEVICE_SCOPE,
+    )
+    if (!response.status.isSuccess()) throw GitHubException("HTTP ${response.status.value}")
+    val json = Json.parseToJsonElement(response.bodyAsText()).jsonObject
+    ApiResult.Success(
+        DeviceCodeResponse(
+            deviceCode      = json.string("device_code"),
+            userCode        = json.string("user_code"),
+            verificationUri = json.string("verification_uri"),
+            expiresIn       = json.primitive("expires_in").int,
+            interval        = json.primitive("interval").int,
         )
-        if (!response.status.isSuccess()) {
-            ApiResult.Error("HTTP ${response.status.value}")
-        } else {
-            val json = Json.parseToJsonElement(response.bodyAsText()).jsonObject
-            ApiResult.Success(
-                DeviceCodeResponse(
-                    deviceCode      = json.string("device_code"),
-                    userCode        = json.string("user_code"),
-                    verificationUri = json.string("verification_uri"),
-                    expiresIn       = json.primitive("expires_in").int,
-                    interval        = json.primitive("interval").int,
-                )
-            )
-        }
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        ApiResult.Error(e.message ?: "Failed to request device code")
-    }
+    )
+}
 
 fun pollForToken(
     deviceCode: String,

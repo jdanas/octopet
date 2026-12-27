@@ -3,6 +3,7 @@ package com.octopet.app.data
 import kotlinx.datetime.LocalDate
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -25,7 +26,7 @@ data class Snapshot(
     val grid: List<List<Int>>,
     val savedOn: LocalDate,
 ) {
-    /** On an earlier day's snapshot, today's contributions count as 0 so the pet doesn't praise yesterday's work. */
+    /** After the day it was saved, [todayCount] is out of date, so it counts as 0. */
     fun moodOn(today: LocalDate): PetMood = moodFor(
         todayCount = if (savedOn == today) todayCount else 0,
         currentStreak = stats.currentStreak,
@@ -33,22 +34,12 @@ data class Snapshot(
     )
 }
 
-/** Whether Home is showing fresh GitHub data or a saved snapshot while refreshing behind it. */
 sealed interface DataFreshness {
     data object Live : DataFreshness
     data class Cached(val savedOn: LocalDate, val offline: Boolean = false) : DataFreshness
 }
 
-private val SNAPSHOT_MONTHS = listOf(
-    "Jan", "Feb", "Mar", "Apr", "May", "Jun",
-    "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-)
-
-/** Formats a date like 2026-12-25 as "25 Dec". */
-internal fun formatSnapshotDate(date: LocalDate): String {
-    val (_, month, day) = date.toString().split("-").map { it.toInt() }
-    return "$day ${SNAPSHOT_MONTHS[month - 1]}"
-}
+internal fun formatSnapshotDate(date: LocalDate): String = "${date.day} ${MONTHS[date.month.ordinal]}"
 
 internal fun offlineMessage(savedOn: LocalDate): String =
     "Couldn't reach GitHub. Showing your pet from ${formatSnapshotDate(savedOn)}."
@@ -93,8 +84,7 @@ internal fun decodeSnapshot(text: String): Snapshot? {
     fun str(key: String): String? =
         (root[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
 
-    fun nonNegInt(key: String): Int? =
-        (root[key] as? JsonPrimitive)?.takeIf { !it.isString }?.intOrNull?.takeIf { it >= 0 }
+    fun nonNegInt(key: String): Int? = root[key].nonNegInt()
 
     if (nonNegInt("v") != SNAPSHOT_VERSION) return null
     val username = str("username")?.takeIf { it.isNotBlank() } ?: return null
@@ -122,7 +112,7 @@ internal fun decodeSnapshot(text: String): Snapshot? {
     val grid = gridJson.map { weekEl ->
         val weekArr = weekEl as? JsonArray ?: return null
         weekArr.map { dayEl ->
-            (dayEl as? JsonPrimitive)?.takeIf { !it.isString }?.intOrNull?.takeIf { it >= 0 } ?: return null
+            dayEl.nonNegInt() ?: return null
         }
     }
 
@@ -137,3 +127,6 @@ internal fun decodeSnapshot(text: String): Snapshot? {
         savedOn = savedOn,
     )
 }
+
+private fun JsonElement?.nonNegInt(): Int? =
+    (this as? JsonPrimitive)?.takeIf { !it.isString }?.intOrNull?.takeIf { it >= 0 }

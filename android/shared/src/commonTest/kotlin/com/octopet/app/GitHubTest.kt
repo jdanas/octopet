@@ -37,12 +37,12 @@ class GitHubTest {
         assertEquals("octo", data.displayName, "falls back to the login when the name is null")
         assertEquals("Mar 2023", data.joinedAt)
         assertEquals(listOf(listOf(5, 0), listOf(2, 3)), data.grid)
-        assertEquals(2, data.currentStreak)
-        assertEquals(2, data.longestStreak)
+        assertEquals(2, data.stats.currentStreak)
+        assertEquals(2, data.stats.longestStreak)
         assertEquals(3, data.todayCount)
-        assertEquals(10, data.thisWeekCount)
-        assertEquals(1, data.prsThisMonth)
-        assertEquals(4, data.reviewsThisMonth)
+        assertEquals(10, data.stats.thisWeek)
+        assertEquals(1, data.stats.prsThisMonth)
+        assertEquals(4, data.stats.reviewsThisMonth)
         assertEquals(5, data.petContributions, "only counts days since sign-up")
         assertEquals(
             listOf(ActivityKind.COMMIT to "Fix the egg", ActivityKind.PR to "Add badges", ActivityKind.COMMIT to "Pushed to main"),

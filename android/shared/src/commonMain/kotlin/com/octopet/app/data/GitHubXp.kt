@@ -3,7 +3,6 @@ package com.octopet.app.data
 import io.ktor.client.HttpClient
 import kotlin.time.Clock
 import kotlin.time.Instant
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.DateTimeUnit
@@ -86,7 +85,7 @@ suspend fun syncXp(
     today: LocalDate = today(),
     now: Instant = Clock.System.now(),
 ): ApiResult<XpSync> = withContext(Dispatchers.Default) {
-    try {
+    catching {
         val since = maxOf(
             signupDate,
             today.minus(MAX_DAYS, DateTimeUnit.DAY),
@@ -111,10 +110,6 @@ suspend fun syncXp(
             ScoredCommit(commit.oid, title, commit.repo, score, xp, relativeTime(commit.committedAt, now))
         }
         ApiResult.Success(XpSync(XpLedger(earned, today), scored.take(RECENT_SHOWN)))
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        ApiResult.Error(e.message ?: "Unknown error", accessEnded = (e as? GitHubException)?.status == 401)
     }
 }
 
@@ -128,7 +123,6 @@ private class Commit(
     val isMerge: Boolean,
 )
 
-/** Newest first. */
 private suspend fun fetchCommits(token: String, since: Instant, now: Instant, http: HttpClient): List<Commit> {
     val viewer = postGraphQl(token, "your repositories", XP_REPOSITORIES_QUERY, buildJsonObject {
         put("from", since.toString())

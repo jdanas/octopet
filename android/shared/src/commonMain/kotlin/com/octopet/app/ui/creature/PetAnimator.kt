@@ -28,11 +28,8 @@ enum class PetReaction(val seconds: Float) {
     WAKE(1.1f),
     EGG_ROCK(1.2f),
     EGG_HOP(1f),
-    /** One more crack on the way to hatching. */
     EGG_CRACK(0.9f),
-    /** Eats new contributions, one bite each. */
     MUNCH(3.1f),
-    /** A goal was reached. */
     CHEER(3.4f),
 }
 
@@ -48,7 +45,6 @@ internal class Particle(
     var vy: Float,
     val size: Float,
     val seconds: Float,
-    /** Picks the color, for kinds that have several. */
     val tint: Int = 0,
 ) {
     var age = 0f
@@ -80,7 +76,6 @@ internal class PetAnimator(
     var frame by mutableLongStateOf(0L)
         private set
 
-    // ── Pose, read by the drawing code ───────────────────────
     val squash = Spring(300f, 12f)
     val lean = Spring(130f, 9f)
     val gazeX = Spring(170f, 22f)
@@ -93,7 +88,6 @@ internal class PetAnimator(
     /** Below zero is off the ground. */
     var height = 0f
         private set
-    /** Degrees turned in a flip. */
     var turn = 0f
         private set
     var shakeX = 0f
@@ -132,7 +126,6 @@ internal class PetAnimator(
     val mouth: Mouth
         get() = when (reaction) {
             PetReaction.HOP, PetReaction.FLIP, PetReaction.WAVE, PetReaction.GIGGLE, PetReaction.CHEER -> Mouth.LAUGH
-            // Opens wide for each bite, then chews.
             PetReaction.MUNCH -> when {
                 elapsed > lastBiteAt + 0.45f -> Mouth.SMILE
                 elapsed > lastBiteAt + 0.08f || elapsed > BITE_SECONDS && (elapsed - BITE_SECONDS).mod(BITE_EVERY) in 0.05f..0.13f -> Mouth.FLAT
@@ -149,11 +142,9 @@ internal class PetAnimator(
             }
         }
 
-    /** What is playing now, or null while the pet idles. */
     var reaction: PetReaction? = null
         private set
 
-    // ── Everything else is private to the motion ─────────────
     private var elapsed = 0f
     private var jumps = 0
     private var bites = 0
@@ -190,9 +181,6 @@ internal class PetAnimator(
             else -> 1f
         }
 
-    // ── Hatching ─────────────────────────────────────────────
-
-    /** Cracks the egg a bit more. After [CRACKS_TO_HATCH] of these it is ready to [hatch]. */
     fun crackEgg() {
         cracks = (cracks + 1).coerceAtMost(CRACKS_TO_HATCH)
         start(PetReaction.EGG_CRACK)
@@ -202,7 +190,6 @@ internal class PetAnimator(
         }
     }
 
-    /** The shell flies apart and the pet jumps out, as [into]. */
     fun hatch(into: PetStage) {
         stage = into
         cracks = 0
@@ -219,8 +206,6 @@ internal class PetAnimator(
             )
         }
     }
-
-    // ── Celebrating ──────────────────────────────────────────
 
     /** Eats a bite for each new contribution, up to a handful. Returns how many seconds that takes. */
     fun munch(contributions: Int): Float {
@@ -240,8 +225,6 @@ internal class PetAnimator(
     private fun wake() {
         if (asleep) awakeUntil = time + AWAKE_SECONDS
     }
-
-    // ── Touch ────────────────────────────────────────────────
 
     /** The finger is down, and it isn't known yet if this is a tap, a hold or a scroll. */
     fun press(x: Float, y: Float) { touch = x to y }
@@ -290,7 +273,6 @@ internal class PetAnimator(
 
     private fun nextTrick(): PetReaction {
         val tricks = if (rooted) ROOTED_TRICKS else TRICKS
-        // Wave first, then go through every trick before repeating one.
         if (!greeted) {
             greeted = true
             bag = (tricks - PetReaction.WAVE).shuffled(random).toMutableList()
@@ -317,8 +299,6 @@ internal class PetAnimator(
         reaction = null
         nextIdle = 1.5f
     }
-
-    // ── Motion ───────────────────────────────────────────────
 
     fun step(seconds: Float) {
         // After a pause, such as the app coming back, carry on instead of catching up.
@@ -402,7 +382,6 @@ internal class PetAnimator(
                 }
                 rock = sin(t * 20f) * 4f * (1f - t)
             }
-            // Shakes harder with every crack.
             PetReaction.EGG_CRACK -> rock = sin(t * 26f) * (5f + cracks * 4f) * exp(-t * 3.2f)
             PetReaction.MUNCH -> {
                 if (bitesThrown < bites && t >= bitesThrown * BITE_EVERY) {
@@ -536,14 +515,12 @@ internal class PetAnimator(
         nextBlink -= dt
         if (nextBlink <= 0f) {
             blinkElapsed = 0f
-            // Now and then a double blink.
             nextBlink = if (random.nextFloat() < 0.2f) 0.28f else 1.8f + random.nextFloat() * 3.5f
         }
         blinkElapsed += dt
         blink = if (blinkElapsed < BLINK_SECONDS) sin(blinkElapsed / BLINK_SECONDS * PI.toFloat()) else 0f
     }
 
-    /** From 0 to 1, going a little past it on the way. */
     private fun popOut(progress: Float): Float {
         val left = 1f - progress.coerceIn(0f, 1f)
         return 1f - left * left * (2.7f * left - 1.7f)
@@ -552,7 +529,6 @@ internal class PetAnimator(
     private fun squirt() =
         emit(ParticleKind.INK, 100f + spread(18f), 158f, spread(260f), random.nextFloat() * 60f - 25f, 7f + random.nextFloat() * 8f, 1.1f)
 
-    /** Two bursts, from the lower left and right. */
     private fun confetti() = repeat(34) { i ->
         val side = if (i % 2 == 0) 1f else -1f
         emit(
