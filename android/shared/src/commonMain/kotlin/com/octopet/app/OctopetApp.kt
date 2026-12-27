@@ -35,19 +35,20 @@ fun OctopetApp(store: PetStore, sharer: ImageSharer) {
 }
 
 @Composable
-private fun OctopetApp(vm: MainViewModel, sharer: ImageSharer) {
+internal fun OctopetApp(vm: MainViewModel, sharer: ImageSharer = ImageSharer {}) {
     val state by vm.state.collectAsState()
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.onResume() }
 
     when {
-        !state.onboarded -> OnboardingScreen(uiState = state, onStartOAuth = vm::startOAuth)
-        state.isLoading  -> LoadingScreen()
+        !state.onboarded    -> OnboardingScreen(uiState = state, onStartOAuth = vm::startOAuth)
+        state.isLoading     -> LoadingScreen()
         state.error != null -> ErrorScreen(
             message = state.error!!,
             accessEnded = state.accessEnded,
             onRetry = vm::retry,
             onSignInAgain = vm::signOut,
         )
+        state.user == null  -> LoadingScreen()
         else -> MainContent(
             state = state,
             onRetryBadges = vm::retryBadges,
@@ -202,6 +203,7 @@ private fun Tabs(
                     grid = state.grid,
                     user = user,
                     activity = state.activity,
+                    freshness = state.freshness,
                     xpCard = {
                         XpCard(state.xp, state.xpGain, state.xpFailed, onXpGainShown, Modifier.padding(horizontal = 16.dp))
                     },

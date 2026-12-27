@@ -18,6 +18,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -26,6 +27,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewModelScope
 import com.octopet.app.data.AppState
 import com.octopet.app.data.BadgesState
 import com.octopet.app.data.Badge
@@ -33,15 +35,27 @@ import com.octopet.app.data.BadgeIcon
 import com.octopet.app.data.Celebration
 import com.octopet.app.data.CommitKind
 import com.octopet.app.data.CommitScore
+import com.octopet.app.data.DataFreshness
+import com.octopet.app.data.Goal
 import com.octopet.app.data.MockData
+import com.octopet.app.data.PetProfile
 import com.octopet.app.data.PetStage
+import com.octopet.app.data.PetStore
 import com.octopet.app.data.ScoredCommit
+import com.octopet.app.data.Seen
+import com.octopet.app.data.Snapshot
+import com.octopet.app.data.Stats
+import com.octopet.app.data.XpLedger
 import com.octopet.app.data.XpProgress
 import com.octopet.app.ui.creature.PetAnimator
 import com.octopet.app.ui.screens.OnboardingScreen
 import com.octopet.app.ui.screens.HatchScreen
 import com.octopet.app.ui.screens.PICTURE_WIDTH
 import com.octopet.app.ui.theme.OctopetTheme
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.MockEngine
+import kotlinx.coroutines.job
+import kotlinx.datetime.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
@@ -281,5 +295,84 @@ class MainContentTest {
             buttonHeight >= 48.dp,
             "Expected full button height (>= 48.dp), got $buttonHeight ($buttonBounds in $viewport)",
         )
+    }
+
+    @Test
+    fun activityCardShowsCheckingGitHubWhileSnapshotRefreshes() = runComposeUiTest {
+        mainClock.autoAdvance = false
+        val state = UiState(
+            onboarded = true,
+            user = MockData.user,
+            freshness = DataFreshness.Cached(LocalDate(2026, 12, 25), offline = false),
+            activity = emptyList(),
+        )
+        setContent {
+            OctopetTheme { MainContent(state, onRetryBadges = {}, onSignOut = {}) }
+        }
+
+        mainClock.advanceTimeBy(500)
+        onNodeWithText("Checking GitHub…").assertExists()
+        onNodeWithText("Nothing here yet", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun savedPetOpensOfflineWithMessageWhenNetworkFails() = runComposeUiTest {
+        mainClock.autoAdvance = false
+        val savedDate = LocalDate(2026, 12, 25)
+        val snap = Snapshot(
+            username = "octo",
+            displayName = "Riley Chen",
+            joinedAt = "Mar 2023",
+            stats = Stats(
+                totalContributions = 180,
+                currentStreak = 12,
+                longestStreak = 24,
+                thisWeek = 14,
+                thisMonth = 52,
+                commits = 150,
+                prs = 18,
+                issues = 12,
+                prsThisMonth = 3,
+                issuesThisMonth = 2,
+                reviewsThisMonth = 5,
+            ),
+            todayCount = 4,
+            petContributions = 84,
+            grid = List(20) { List(7) { 2 } },
+            savedOn = savedDate,
+        )
+        val offlineStore = object : PetStore {
+            override suspend fun token() = "octopet_test_token_offline"
+            override suspend fun petProfile(username: String) = PetProfile(LocalDate(2026, 3, 4), variantSeed = 42L)
+            override suspend fun saveCredentials(username: String, token: String) {}
+            override suspend fun savePetProfile(username: String, profile: PetProfile) {}
+            override suspend fun goals(username: String) = null
+            override suspend fun saveGoals(username: String, goals: List<Goal>) {}
+            override suspend fun xpLedger(username: String) = null
+            override suspend fun saveXpLedger(username: String, ledger: XpLedger) {}
+            override suspend fun seen(username: String) = null
+            override suspend fun saveSeen(username: String, seen: Seen) {}
+            override suspend fun snapshot() = snap
+            override suspend fun saveSnapshot(snapshot: Snapshot) {}
+            override suspend fun signOut() {}
+        }
+        val failingHttp = HttpClient(MockEngine { throw IllegalStateException("Offline") })
+        val vm = MainViewModel(offlineStore, failingHttp, currentDate = { LocalDate(2026, 12, 27) })
+        try {
+            setContent {
+                OctopetTheme { OctopetApp(vm) }
+            }
+            waitUntil(timeoutMillis = 10_000) {
+                mainClock.advanceTimeBy(100)
+                onAllNodesWithText("Couldn't reach GitHub. Showing your pet from 25 Dec.").fetchSemanticsNodes().isNotEmpty()
+            }
+            onNodeWithText("Hey, Riley").assertIsDisplayed()
+            onNodeWithContentDescription("Your octopet").assertIsDisplayed()
+            onNodeWithText("Couldn't reach GitHub. Showing your pet from 25 Dec.").assertIsDisplayed()
+            onNodeWithText("Could not fetch data").assertDoesNotExist()
+            onNodeWithText("Nothing here yet", substring = true).assertDoesNotExist()
+        } finally {
+            vm.viewModelScope.coroutineContext.job.cancel()
+        }
     }
 }

@@ -70,6 +70,7 @@ kotlin {
             dependencies {
                 implementation(kotlin("test"))
                 implementation(libs.kotlinx.coroutines.test)
+                implementation(libs.ktor.client.mock)
                 implementation(libs.compose.ui.test)
                 implementation(libs.androidx.test.runner)
                 implementation(libs.androidx.compose.ui.test.manifest)

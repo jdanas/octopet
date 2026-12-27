@@ -7,6 +7,8 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.test.platform.app.InstrumentationRegistry
 import com.octopet.app.data.PetProfile
+import com.octopet.app.data.Snapshot
+import com.octopet.app.data.Stats
 import com.octopet.app.data.XpLedger
 import java.io.File
 import java.util.Locale
@@ -216,5 +218,48 @@ class DataStorePetStoreTest {
         println("OctopetPerf: $line")
         // Trunk median in CI run 51900123640 was 0.038 ms; budget is < trunk + 50 ms.
         assertTrue(medianMs < 50.038, "token() median ${medianMs}ms exceeded 50ms over trunk (0.038ms)")
+    }
+
+    private fun sampleSnapshot() = Snapshot(
+        username = "octo",
+        displayName = "Riley Chen",
+        joinedAt = "Mar 2023",
+        stats = Stats(
+            totalContributions = 180,
+            currentStreak = 12,
+            longestStreak = 24,
+            thisWeek = 14,
+            thisMonth = 52,
+            commits = 150,
+            prs = 18,
+            issues = 12,
+            prsThisMonth = 3,
+            issuesThisMonth = 2,
+            reviewsThisMonth = 5,
+        ),
+        todayCount = 4,
+        petContributions = 84,
+        grid = listOf(listOf(0, 1, 2, 3, 4, 5, 6)),
+        savedOn = LocalDate(2026, 12, 25),
+    )
+
+    @Test fun snapshotIsSavedRestoredAndRemovedOnSignOut() = runTest {
+        val snap = sampleSnapshot()
+        store.savePetProfile("octo", pet)
+        store.saveSnapshot(snap)
+        assertEquals(snap, DataStorePetStore(context).snapshot())
+
+        store.signOut()
+        assertNull(DataStorePetStore(context).snapshot(), "sign-out must remove the saved snapshot")
+        assertEquals(pet, store.petProfile("octo"))
+    }
+
+    @Test fun damagedSnapshotIsIgnoredAndKeepsPet() = runTest {
+        store.savePetProfile("octo", pet)
+        context.dataStore.edit { prefs ->
+            prefs[stringPreferencesKey("pet_snapshot")] = "{not valid json"
+        }
+        assertNull(DataStorePetStore(context).snapshot())
+        assertEquals(pet, store.petProfile("octo"))
     }
 }
