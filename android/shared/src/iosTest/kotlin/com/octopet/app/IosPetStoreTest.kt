@@ -1,6 +1,9 @@
 package com.octopet.app
 
+import com.octopet.app.data.Goal
+import com.octopet.app.data.GoalKind
 import com.octopet.app.data.PetProfile
+import com.octopet.app.data.Seen
 import com.octopet.app.data.Snapshot
 import com.octopet.app.data.Stats
 import com.octopet.app.data.XpLedger
@@ -92,5 +95,134 @@ class IosPetStoreTest {
         prefs.putString("pet_snapshot", "{not valid json")
         assertNull(store.snapshot())
         assertEquals(pet, store.petProfile("octo"))
+    }
+
+    @Test fun sameAccountIdWithNewUsernameMovesDataAndSnapshotAndDeletesOldCopies() = runTest {
+        val goals = listOf(Goal(GoalKind.STREAK, 14), Goal(GoalKind.MONTH_PRS, 6))
+        val ledger = XpLedger(mapOf("0a1b2c3d4e5f" to 75), LocalDate(2026, 3, 4))
+        val seen = Seen(84, setOf(GoalKind.STREAK))
+        val snap = sampleSnapshot()
+
+        store.saveAccount(101L, "octo")
+        store.savePetProfile("octo", pet)
+        store.saveGoals("octo", goals)
+        store.saveXpLedger("octo", ledger)
+        store.saveSeen("octo", seen)
+        store.saveSnapshot(snap)
+
+        store.saveAccount(101L, "octo-new")
+
+        assertEquals(pet, store.petProfile("octo-new"))
+        assertEquals(goals, store.goals("octo-new"))
+        assertEquals(ledger, store.xpLedger("octo-new"))
+        assertEquals(seen, store.seen("octo-new"))
+        assertEquals(snap.copy(username = "octo-new"), store.snapshot())
+
+        assertNull(store.petProfile("octo"), "old username must not keep a reachable pet copy")
+        assertNull(store.goals("octo"))
+        assertNull(store.xpLedger("octo"))
+        assertNull(store.seen("octo"))
+
+        // Calling saveAccount again with the same ID and new username is idempotent.
+        store.saveAccount(101L, "octo-new")
+        assertEquals(pet, store.petProfile("octo-new"))
+        assertEquals(snap.copy(username = "octo-new"), store.snapshot())
+
+        // Renaming after sign-out still moves the account data.
+        store.signOut()
+        assertNull(prefs.getLongOrNull("github_user_id"))
+        store.saveAccount(101L, "octo-after-signout")
+        assertEquals(pet, store.petProfile("octo-after-signout"))
+        assertEquals(goals, store.goals("octo-after-signout"))
+        assertEquals(ledger, store.xpLedger("octo-after-signout"))
+        assertEquals(seen, store.seen("octo-after-signout"))
+        assertNull(store.petProfile("octo-new"))
+        assertNull(store.goals("octo-new"))
+        assertNull(store.xpLedger("octo-new"))
+        assertNull(store.seen("octo-new"))
+    }
+
+    @Test fun sameAccountIdWithSameUsernameLeavesDataInPlace() = runTest {
+        val goals = listOf(Goal(GoalKind.STREAK, 14))
+        val ledger = XpLedger(mapOf("0a1b2c3d4e5f" to 75), LocalDate(2026, 3, 4))
+        val seen = Seen(84, setOf(GoalKind.STREAK))
+        val snap = sampleSnapshot()
+
+        store.saveAccount(101L, "octo")
+        store.savePetProfile("octo", pet)
+        store.saveGoals("octo", goals)
+        store.saveXpLedger("octo", ledger)
+        store.saveSeen("octo", seen)
+        store.saveSnapshot(snap)
+
+        store.saveAccount(101L, "octo")
+
+        assertEquals(pet, store.petProfile("octo"))
+        assertEquals(goals, store.goals("octo"))
+        assertEquals(ledger, store.xpLedger("octo"))
+        assertEquals(seen, store.seen("octo"))
+        assertEquals(snap, store.snapshot())
+    }
+
+    @Test fun differentAccountIdDoesNotInheritOldPet() = runTest {
+        val goals = listOf(Goal(GoalKind.STREAK, 14))
+        val ledger = XpLedger(mapOf("0a1b2c3d4e5f" to 75), LocalDate(2026, 3, 4))
+        val seen = Seen(84, setOf(GoalKind.STREAK))
+        val snap = sampleSnapshot()
+
+        store.saveAccount(101L, "octo")
+        store.savePetProfile("octo", pet)
+        store.saveGoals("octo", goals)
+        store.saveXpLedger("octo", ledger)
+        store.saveSeen("octo", seen)
+        store.saveSnapshot(snap)
+
+        store.saveAccount(202L, "other")
+
+        assertNull(store.petProfile("other"))
+        assertNull(store.goals("other"))
+        assertNull(store.xpLedger("other"))
+        assertNull(store.seen("other"))
+        assertEquals(pet, store.petProfile("octo"))
+        assertEquals(goals, store.goals("octo"))
+        assertEquals(ledger, store.xpLedger("octo"))
+        assertEquals(seen, store.seen("octo"))
+        assertEquals(snap, store.snapshot(), "another account must not take over the old snapshot")
+    }
+
+    @Test fun missingAccountIdOnOldInstallSavesIdWithoutWipingPet() = runTest {
+        val goals = listOf(Goal(GoalKind.STREAK, 14))
+        val ledger = XpLedger(mapOf("0a1b2c3d4e5f" to 75), LocalDate(2026, 3, 4))
+        val seen = Seen(84, setOf(GoalKind.STREAK))
+        val snap = sampleSnapshot()
+
+        // Existing install: username and per-user data exist, but no account ID was saved yet.
+        store.saveCredentials("octo", "octopet_test_token_old_install")
+        store.savePetProfile("octo", pet)
+        store.saveGoals("octo", goals)
+        store.saveXpLedger("octo", ledger)
+        store.saveSeen("octo", seen)
+        store.saveSnapshot(snap)
+
+        store.saveAccount(101L, "octo")
+
+        assertEquals(pet, store.petProfile("octo"))
+        assertEquals(goals, store.goals("octo"))
+        assertEquals(ledger, store.xpLedger("octo"))
+        assertEquals(seen, store.seen("octo"))
+        assertEquals(snap, store.snapshot())
+        assertEquals(101L, prefs.getLongOrNull("github_user_id"))
+
+        // A later rename now moves all existing data to the new username.
+        store.saveAccount(101L, "octo-renamed")
+        assertEquals(pet, store.petProfile("octo-renamed"))
+        assertEquals(goals, store.goals("octo-renamed"))
+        assertEquals(ledger, store.xpLedger("octo-renamed"))
+        assertEquals(seen, store.seen("octo-renamed"))
+        assertEquals(snap.copy(username = "octo-renamed"), store.snapshot())
+        assertNull(store.petProfile("octo"))
+        assertNull(store.goals("octo"))
+        assertNull(store.xpLedger("octo"))
+        assertNull(store.seen("octo"))
     }
 }

@@ -335,7 +335,7 @@ class MainViewModel(
     private suspend fun load(token: String, keepOnError: Boolean = false, quiet: Boolean = false) {
         lateinit var profile: PetProfile
         var newPet = false
-        val fetched = fetchGitHubData(token, http, today = currentDate()) { login ->
+        val fetched = fetchGitHubData(token, http, today = currentDate()) { login, _ ->
             newPet = store.petProfile(login) == null
             profile = ensurePetProfile(login)
             profile.signupDate

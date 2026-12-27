@@ -36,20 +36,43 @@ class MainViewModelTest {
 
     private class FakeStore(var token: String? = "t") : PetStore {
         val pets = mutableMapOf<String, PetProfile>()
+        val goalsByUser = mutableMapOf<String, List<Goal>>()
+        val ledgers = mutableMapOf<String, XpLedger>()
+        val seenByUser = mutableMapOf<String, Seen>()
+        val accountUsernames = mutableMapOf<Long, String>()
+
+        var goals: List<Goal>?
+            get() = goalsByUser["octo"]
+            set(value) { if (value == null) goalsByUser.remove("octo") else goalsByUser["octo"] = value }
+        var seen: Seen?
+            get() = seenByUser["octo"]
+            set(value) { if (value == null) seenByUser.remove("octo") else seenByUser["octo"] = value }
+        var savedSnapshot: Snapshot? = null
+
         override suspend fun token() = token
         override suspend fun petProfile(username: String) = pets[username]
         override suspend fun saveCredentials(username: String, token: String) { this.token = token }
+        override suspend fun saveAccount(accountId: Long, username: String) {
+            if (accountId <= 0L || username.isBlank()) return
+            val previous = accountUsernames[accountId]
+            if (previous != null && previous != username) {
+                pets.remove(previous)?.let { pets[username] = it }
+                goalsByUser.remove(previous)?.let { goalsByUser[username] = it }
+                ledgers.remove(previous)?.let { ledgers[username] = it }
+                seenByUser.remove(previous)?.let { seenByUser[username] = it }
+                savedSnapshot?.takeIf { it.username == previous }?.let {
+                    savedSnapshot = it.copy(username = username)
+                }
+            }
+            accountUsernames[accountId] = username
+        }
         override suspend fun savePetProfile(username: String, profile: PetProfile) { pets[username] = profile }
-        var goals: List<Goal>? = null
-        override suspend fun goals(username: String) = goals
-        override suspend fun saveGoals(username: String, goals: List<Goal>) { this.goals = goals }
-        val ledgers = mutableMapOf<String, XpLedger>()
+        override suspend fun goals(username: String) = goalsByUser[username]
+        override suspend fun saveGoals(username: String, goals: List<Goal>) { goalsByUser[username] = goals }
         override suspend fun xpLedger(username: String) = ledgers[username]
         override suspend fun saveXpLedger(username: String, ledger: XpLedger) { ledgers[username] = ledger }
-        var seen: Seen? = null
-        override suspend fun seen(username: String) = seen
-        override suspend fun saveSeen(username: String, seen: Seen) { this.seen = seen }
-        var savedSnapshot: Snapshot? = null
+        override suspend fun seen(username: String) = seenByUser[username]
+        override suspend fun saveSeen(username: String, seen: Seen) { seenByUser[username] = seen }
         override suspend fun snapshot() = savedSnapshot
         override suspend fun saveSnapshot(snapshot: Snapshot) { savedSnapshot = snapshot }
         override suspend fun signOut() {
@@ -59,6 +82,7 @@ class MainViewModelTest {
     }
 
     private var login = "octo"
+    private var accountId: Long? = null
     private var status = HttpStatusCode.OK
     private var loads = 0
     // Titles of the commits GitHub has, or null when it can't say.
@@ -73,7 +97,7 @@ class MainViewModelTest {
             "GitTimestamp" in body -> respond(xpCommits(commits.orEmpty()))
             "thisMonth" !in body -> respond("", HttpStatusCode.NotFound)
             status != HttpStatusCode.OK -> respond("", status).also { loads++ }
-            else -> respond(contributions(login, ++loads, today))
+            else -> respond(contributions(login, ++loads, today, accountId))
         }
     })
 
@@ -429,6 +453,164 @@ class MainViewModelTest {
         }
     }
 
+    @Test fun sameAccountIdWithNewUsernameMovesPetGoalsXpCelebrationsAndSnapshot() = onMain {
+        accountId = 101L
+        today = 12
+        commits = List(4) { "feat: part $it" }
+        val customGoals = DEFAULT_GOALS.with(Goal(GoalKind.STREAK, 5))
+
+        val first = viewModel()
+        first.until { loaded(1)(it) && it.xp?.total == 120 }
+        first.setGoals(customGoals)
+        first.hatchingShown()
+        first.celebrationShown()
+        first.refresh()
+        first.until { loaded(2)(it) && it.celebration == null }
+        val originalPet = assertNotNull(store.pets["octo"])
+        val originalSeen = assertNotNull(store.seenByUser["octo"])
+        assertEquals("octo", store.savedSnapshot?.username)
+
+        // Rename while still signed in with a saved P5 snapshot.
+        login = "octo-renamed"
+        commits = emptyList()
+        val reopened = viewModel()
+        val moved = reopened.until { it.freshness == DataFreshness.Live && loaded(3)(it) && it.xp != null }
+        assertEquals("octo-renamed", moved.user?.username)
+        assertEquals(originalPet.variantSeed, moved.appState.variantSeed)
+        assertEquals(originalPet, store.pets["octo-renamed"])
+        assertNull(store.pets["octo"], "old username must not keep a reachable pet copy")
+        assertEquals(customGoals, moved.goals)
+        assertEquals(customGoals, store.goalsByUser["octo-renamed"])
+        assertNull(store.goalsByUser["octo"])
+        assertEquals(120, moved.xp?.total)
+        assertEquals(120, store.ledgers["octo-renamed"]?.total)
+        assertNull(store.ledgers["octo"])
+        assertNull(moved.celebration, "moved celebrations must not replay or re-hatch")
+        assertEquals(originalSeen, store.seenByUser["octo-renamed"])
+        assertNull(store.seenByUser["octo"])
+        assertEquals("octo-renamed", store.savedSnapshot?.username)
+
+        // Sign out, rename again, and sign back in with the same GitHub ID.
+        reopened.signOut()
+        reopened.until { !it.onboarded }
+        store.token = "t"
+        login = "octo-after-signout"
+        val signedIn = viewModel()
+        val afterSignIn = signedIn.until { loaded(4)(it) && it.xp != null }
+        assertEquals("octo-after-signout", afterSignIn.user?.username)
+        assertEquals(originalPet.variantSeed, afterSignIn.appState.variantSeed)
+        assertEquals(originalPet, store.pets["octo-after-signout"])
+        assertNull(store.pets["octo-renamed"])
+        assertEquals(customGoals, afterSignIn.goals)
+        assertNull(store.goalsByUser["octo-renamed"])
+        assertEquals(120, afterSignIn.xp?.total)
+        assertNull(store.ledgers["octo-renamed"])
+        assertNull(afterSignIn.celebration)
+        assertEquals(originalSeen, store.seenByUser["octo-after-signout"])
+        assertNull(store.seenByUser["octo-renamed"])
+    }
+
+    @Test fun sameAccountIdWithSameUsernameLeavesDataInPlace() = onMain {
+        accountId = 101L
+        today = 12
+        commits = List(4) { "feat: part $it" }
+        val customGoals = DEFAULT_GOALS.with(Goal(GoalKind.STREAK, 5))
+
+        val first = viewModel()
+        first.until { loaded(1)(it) && it.xp?.total == 120 }
+        first.setGoals(customGoals)
+        first.hatchingShown()
+        first.celebrationShown()
+        first.refresh()
+        first.until { loaded(2)(it) && it.celebration == null }
+        val originalPet = assertNotNull(store.pets["octo"])
+        val originalSeen = assertNotNull(store.seenByUser["octo"])
+
+        val again = viewModel()
+        val state = again.until { it.freshness == DataFreshness.Live && loaded(3)(it) && it.xp != null }
+        assertEquals(originalPet, store.pets["octo"])
+        assertEquals(setOf("octo"), store.pets.keys)
+        assertEquals(customGoals, state.goals)
+        assertEquals(120, state.xp?.total)
+        assertNull(state.celebration)
+        assertEquals(originalSeen, store.seenByUser["octo"])
+        assertEquals("octo", store.savedSnapshot?.username)
+    }
+
+    @Test fun differentAccountIdDoesNotInheritOldPet() = onMain {
+        accountId = 101L
+        today = 12
+        commits = List(4) { "feat: part $it" }
+        val customGoals = DEFAULT_GOALS.with(Goal(GoalKind.STREAK, 5))
+
+        val first = viewModel()
+        first.until { loaded(1)(it) && it.xp?.total == 120 }
+        first.setGoals(customGoals)
+        first.hatchingShown()
+        first.celebrationShown()
+        first.refresh()
+        first.until { loaded(2)(it) && it.celebration == null }
+        val octoPet = assertNotNull(store.pets["octo"])
+        val octoSeen = assertNotNull(store.seenByUser["octo"])
+
+        first.signOut()
+        first.until { !it.onboarded }
+        store.token = "t"
+        login = "someone-else"
+        accountId = 202L
+        today = 0
+        commits = emptyList()
+
+        val other = viewModel()
+        val state = other.until { loaded(3)(it) && it.xp != null }
+        assertEquals("someone-else", state.user?.username)
+        assertEquals(setOf("octo", "someone-else"), store.pets.keys)
+        assertEquals(octoPet, store.pets["octo"], "first account must keep its pet")
+        assertNotEquals(octoPet, store.pets["someone-else"], "different account must not inherit the old pet")
+        assertEquals(DEFAULT_GOALS, state.goals)
+        assertEquals(customGoals, store.goalsByUser["octo"])
+        assertEquals(0, state.xp?.total)
+        assertEquals(120, store.ledgers["octo"]?.total)
+        assertEquals(octoSeen, store.seenByUser["octo"])
+    }
+
+    @Test fun oldInstallWithoutAccountIdSavesIdWithoutCreatingNewEgg() = onMain {
+        val existingPet = PetProfile(LocalDate(2026, 3, 4), variantSeed = 42L)
+        val customGoals = DEFAULT_GOALS.with(Goal(GoalKind.STREAK, 9))
+        val existingLedger = XpLedger(mapOf("a1b2c3d4e5f6" to 150), LocalDate(2026, 3, 4))
+        val existingSeen = Seen(60, setOf(GoalKind.WEEK_CONTRIBUTIONS))
+        store.pets["octo"] = existingPet
+        store.goalsByUser["octo"] = customGoals
+        store.ledgers["octo"] = existingLedger
+        store.seenByUser["octo"] = existingSeen
+        store.savedSnapshot = sampleSnapshot(petContributions = 60)
+
+        accountId = 101L
+        today = 60
+        commits = emptyList()
+        val first = viewModel()
+        val loadedFirst = first.until { it.freshness == DataFreshness.Live && loaded(1)(it) && it.xp != null }
+        assertEquals(existingPet.variantSeed, loadedFirst.appState.variantSeed, "must keep existing pet without creating a new egg")
+        assertEquals(existingPet, store.pets["octo"])
+        assertEquals("octo", store.accountUsernames[101L], "must save the GitHub account ID")
+
+        // A later rename now moves that existing pet, goals, XP, seen, and snapshot.
+        login = "octo-renamed"
+        val renamed = viewModel()
+        val loadedRenamed = renamed.until { it.freshness == DataFreshness.Live && loaded(2)(it) && it.xp != null }
+        assertEquals("octo-renamed", loadedRenamed.user?.username)
+        assertEquals(existingPet.variantSeed, loadedRenamed.appState.variantSeed)
+        assertEquals(existingPet, store.pets["octo-renamed"])
+        assertNull(store.pets["octo"])
+        assertEquals(customGoals, loadedRenamed.goals)
+        assertNull(store.goalsByUser["octo"])
+        assertEquals(150, loadedRenamed.xp?.total)
+        assertNull(store.ledgers["octo"])
+        assertNull(loadedRenamed.celebration)
+        assertNull(store.seenByUser["octo"])
+        assertEquals("octo-renamed", store.savedSnapshot?.username)
+    }
+
     @Test fun firstSignInWithoutSnapshotShowsLoadingScreen() = onMain {
         val releaseNetwork = CompletableDeferred<Unit>()
         val slowHttp = HttpClient(MockEngine { request ->
@@ -572,12 +754,15 @@ class MainViewModelTest {
     }
 }
 
-private fun contributions(login: String, total: Int, today: Int) = """
-{"data":{"viewer":{"name":null,"login":"$login","createdAt":"2023-03-09T10:00:00Z","contributionsCollection":{
+private fun contributions(login: String, total: Int, today: Int, accountId: Long? = null): String {
+    val idField = accountId?.let { """"databaseId":$it,""" }.orEmpty()
+    return """
+{"data":{"viewer":{$idField"name":null,"login":"$login","createdAt":"2023-03-09T10:00:00Z","contributionsCollection":{
   "totalCommitContributions":0,"totalPullRequestContributions":0,"totalIssueContributions":0,
   "contributionCalendar":{"totalContributions":$total,"weeks":[{"contributionDays":[{"date":"${today()}","contributionCount":$today}]}]}},
   "thisMonth":{"totalPullRequestContributions":0,"totalIssueContributions":0,"totalPullRequestReviewContributions":0}}}}
 """
+}
 
 private const val XP_REPOSITORIES = """{"data":{"viewer":{"id":"U1","contributionsCollection":{
   "commitContributionsByRepository":[{"repository":{"id":"R1","name":"pet"}}]}}}}"""

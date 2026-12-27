@@ -74,6 +74,7 @@ private val QUERY = """
 """.trimIndent()
 
 data class GitHubData(
+    val accountId: Long? = null,
     val username: String,
     val displayName: String,
     val joinedAt: String,
@@ -167,7 +168,7 @@ suspend fun fetchGitHubData(
     token: String,
     http: HttpClient = client,
     today: LocalDate = today(),
-    signupDate: suspend (login: String) -> LocalDate,
+    signupDate: suspend (login: String, accountId: Long?) -> LocalDate,
 ): ApiResult<GitHubData> =
     withContext(Dispatchers.Default) {
         try {
@@ -207,7 +208,7 @@ suspend fun fetchGitHubData(
             val loginName = user.string("login")
 
             // The pet keeps everything since sign-up, which can reach back past the 12-month window.
-            val signedUp = signupDate(loginName)
+            val signedUp = signupDate(loginName, null)
             val petDays  = if (signedUp < windowStart) {
                 fetchDays(token, (signedUp.year..windowStart.year).toList(), http) + dayMap
             } else dayMap
