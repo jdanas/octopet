@@ -1,6 +1,8 @@
 package com.octopet.app
 
 import com.octopet.app.data.PetProfile
+import com.octopet.app.data.Snapshot
+import com.octopet.app.data.Stats
 import com.octopet.app.data.XpLedger
 import com.russhwolf.settings.NSUserDefaultsSettings
 import kotlin.test.AfterTest
@@ -48,6 +50,47 @@ class IosPetStoreTest {
         assertNull(store.token())
         store.saveCredentials("", "other token")
         assertNull(store.petProfile("someone-else"))
+        assertEquals(pet, store.petProfile("octo"))
+    }
+
+    private fun sampleSnapshot() = Snapshot(
+        username = "octo",
+        displayName = "Riley Chen",
+        joinedAt = "Mar 2023",
+        stats = Stats(
+            totalContributions = 180,
+            currentStreak = 12,
+            longestStreak = 24,
+            thisWeek = 14,
+            thisMonth = 52,
+            commits = 150,
+            prs = 18,
+            issues = 12,
+            prsThisMonth = 3,
+            issuesThisMonth = 2,
+            reviewsThisMonth = 5,
+        ),
+        todayCount = 4,
+        petContributions = 84,
+        grid = listOf(listOf(0, 1, 2, 3, 4, 5, 6)),
+        savedOn = LocalDate(2026, 12, 25),
+    )
+
+    @Test fun snapshotIsSavedRestoredAndRemovedOnSignOut() = runTest {
+        val snap = sampleSnapshot()
+        store.savePetProfile("octo", pet)
+        store.saveSnapshot(snap)
+        assertEquals(snap, store.snapshot())
+
+        store.signOut()
+        assertNull(store.snapshot(), "sign-out must remove the saved snapshot")
+        assertEquals(pet, store.petProfile("octo"))
+    }
+
+    @Test fun damagedSnapshotIsIgnoredAndKeepsPet() = runTest {
+        store.savePetProfile("octo", pet)
+        prefs.putString("pet_snapshot", "{not valid json")
+        assertNull(store.snapshot())
         assertEquals(pet, store.petProfile("octo"))
     }
 }

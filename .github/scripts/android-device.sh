@@ -446,6 +446,88 @@ for _ in $(seq 1 10); do
 done
 adb shell pm clear com.octopet.app >/dev/null || true
 
+# ── Live E: saved pet opens offline in airplane mode ─────────────────────────
+echo "=== Live E: saved pet offline in airplane mode ==="
+SAVED_FIXTURE=".github/fixtures/saved-pet.preferences_pb"
+restore_network() {
+  adb shell cmd connectivity airplane-mode disable >/dev/null 2>&1 || true
+}
+trap restore_network EXIT
+
+adb shell am force-stop com.octopet.app || true
+adb shell pm clear com.octopet.app >/dev/null
+saved_b64=$(base64 < "$SAVED_FIXTURE" | tr -d '\n')
+adb shell "run-as com.octopet.app sh -c 'mkdir -p files/datastore && printf %s \"$saved_b64\" | base64 -d > files/datastore/octopet_prefs.preferences_pb'"
+
+adb shell cmd connectivity airplane-mode enable
+sleep 3
+echo "airplane_mode=$(adb shell cmd connectivity airplane-mode | tr -d '\r')" | tee "$out/live-e-airplane.txt"
+
+adb shell am start -W -n com.octopet.app/.MainActivity >/dev/null
+for _ in $(seq 1 15); do
+  adb shell uiautomator dump /sdcard/Download/ui-dump.xml >/dev/null 2>&1 || true
+  adb exec-out cat /sdcard/Download/ui-dump.xml > "$out/live-e-offline-ui.xml" 2>/dev/null || true
+  if grep -q "Showing your pet from 25 Dec." "$out/live-e-offline-ui.xml" 2>/dev/null || grep -q "Could not fetch data" "$out/live-e-offline-ui.xml" 2>/dev/null; then
+    break
+  fi
+  sleep 2
+done
+sleep 1
+adb shell uiautomator dump /sdcard/Download/ui-dump.xml >/dev/null 2>&1 || true
+adb exec-out cat /sdcard/Download/ui-dump.xml > "$out/live-e-offline-ui.xml" 2>/dev/null || true
+adb exec-out screencap -p > "$out/live-e-offline.png" || true
+
+restore_network
+sleep 3
+airplane_after=$(adb shell cmd connectivity airplane-mode | tr -d '\r')
+echo "airplane_mode_after=$airplane_after" | tee -a "$out/live-e-airplane.txt"
+if [ "$airplane_after" != "disabled" ]; then
+  fail "Live E: airplane mode did not turn off afterwards ($airplane_after)"
+fi
+
+if ! python3 - "$out/live-e-offline-ui.xml" <<'PY' | tee "$out/live-e-check.txt"
+import sys, xml.etree.ElementTree as ET
+
+tree = ET.parse(sys.argv[1])
+root = tree.getroot()
+texts = []
+descs = []
+for node in root.iter("node"):
+    t = " ".join(node.attrib.get("text", "").split())
+    d = " ".join(node.attrib.get("content-desc", "").split())
+    if t:
+        texts.append(t)
+    if d:
+        descs.append(d)
+print("texts:", texts)
+print("descs:", descs)
+
+errors = []
+if "Could not fetch data" in texts:
+    errors.append("screen showed 'Could not fetch data' instead of saved pet")
+if "Hey, Riley" not in texts:
+    errors.append("missing owner greeting 'Hey, Riley'")
+if "@octo" not in texts:
+    errors.append("missing username '@octo'")
+if "Your octopet" not in descs:
+    errors.append("missing pet content-desc 'Your octopet'")
+offline_msg = "Couldn't reach GitHub. Showing your pet from 25 Dec."
+if offline_msg not in texts:
+    errors.append(f"missing offline message {offline_msg!r}")
+if any("Nothing here yet" in t for t in texts):
+    errors.append("activity card showed 'Nothing here yet' while offline")
+
+if errors:
+    for e in errors:
+        print(f"LIVE_E_ERROR: {e}")
+    sys.exit(1)
+print("PASS: Live E offline shows saved pet, name, and offline message")
+PY
+then
+  fail "Live E: offline saved pet check failed (see live-e-check.txt)"
+fi
+adb shell pm clear com.octopet.app >/dev/null || true
+
 # ── Instrumented device tests ────────────────────────────────────────────────
 echo "=== Running connectedAndroidDeviceTest ==="
 adb logcat -c || true

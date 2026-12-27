@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.datetime.LocalDate
 import kotlin.random.Random
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.TimeMark
@@ -28,6 +29,7 @@ data class UiState(
     // Fetching again while the last data stays on screen, because the user pulled down.
     val isRefreshing: Boolean     = false,
     val refreshError: String?     = null,
+    val freshness: DataFreshness  = DataFreshness.Live,
     val appState: AppState        = AppState(),
     val user: User?               = null,
     val grid: List<List<Int>>     = MockData.generateContributionGrid(),
@@ -54,6 +56,7 @@ class MainViewModel(
     private val store: PetStore,
     private val http: HttpClient = client,
     private val clock: TimeSource = TimeSource.Monotonic,
+    private val currentDate: () -> LocalDate = { today() },
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(UiState())

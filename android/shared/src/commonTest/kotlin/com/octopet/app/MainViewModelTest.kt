@@ -30,6 +30,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.yield
+import kotlinx.datetime.LocalDate
 
 class MainViewModelTest {
 
@@ -48,7 +49,13 @@ class MainViewModelTest {
         var seen: Seen? = null
         override suspend fun seen(username: String) = seen
         override suspend fun saveSeen(username: String, seen: Seen) { this.seen = seen }
-        override suspend fun signOut() { token = null }
+        var savedSnapshot: Snapshot? = null
+        override suspend fun snapshot() = savedSnapshot
+        override suspend fun saveSnapshot(snapshot: Snapshot) { savedSnapshot = snapshot }
+        override suspend fun signOut() {
+            token = null
+            savedSnapshot = null
+        }
     }
 
     private var login = "octo"
@@ -85,8 +92,11 @@ class MainViewModelTest {
     }
 
     private val viewModels = mutableListOf<MainViewModel>()
-    private fun viewModel(store: PetStore = this.store, http: HttpClient = this.http) =
-        MainViewModel(store, http, clock).also { viewModels += it }
+    private fun viewModel(
+        store: PetStore = this.store,
+        http: HttpClient = this.http,
+        currentDate: () -> LocalDate = { today() },
+    ) = MainViewModel(store, http, clock, currentDate).also { viewModels += it }
 
     private suspend fun MainViewModel.until(done: (UiState) -> Boolean) = withTimeout(10.seconds) { state.first(done) }
     private fun loaded(total: Int): (UiState) -> Boolean =
@@ -329,6 +339,235 @@ class MainViewModelTest {
             assertNull(watchingStore.token())
         } finally {
             releasePolls.complete(Unit)
+        }
+    }
+
+    private fun sampleSnapshot(
+        savedOn: LocalDate = LocalDate(2026, 12, 25),
+        todayCount: Int = 4,
+        currentStreak: Int = 12,
+        thisWeek: Int = 14,
+        petContributions: Int = 84,
+        totalContributions: Int = 180,
+    ) = Snapshot(
+        username = "octo",
+        displayName = "Riley Chen",
+        joinedAt = "Mar 2023",
+        stats = Stats(
+            totalContributions = totalContributions,
+            currentStreak = currentStreak,
+            longestStreak = 24,
+            thisWeek = thisWeek,
+            thisMonth = 52,
+            commits = 150,
+            prs = 18,
+            issues = 12,
+            prsThisMonth = 3,
+            issuesThisMonth = 2,
+            reviewsThisMonth = 5,
+        ),
+        todayCount = todayCount,
+        petContributions = petContributions,
+        grid = listOf(listOf(1, 2, 3, 4, 5, 6, 7)),
+        savedOn = savedOn,
+    )
+
+    @Test fun snapshotRoundTripsAndIgnoresDamagedData() {
+        val snap = sampleSnapshot()
+        val encoded = snap.encode()
+        assertEquals(snap, decodeSnapshot(encoded))
+        assertEquals("25 Dec", formatSnapshotDate(LocalDate(2026, 12, 25)))
+        assertEquals("5 Jan", formatSnapshotDate(LocalDate(2026, 1, 5)))
+        assertEquals(
+            "Couldn't reach GitHub. Showing your pet from 25 Dec.",
+            offlineMessage(LocalDate(2026, 12, 25)),
+        )
+        assertFalse("recentActivity" in encoded, "snapshot must leave recent activity out")
+
+        for (bad in listOf(
+            "",
+            "not json",
+            "{}",
+            """{"v":2,"username":"octo","displayName":"Riley"}""",
+            encoded.replace("\"username\":\"octo\"", "\"username\":\"\""),
+            encoded.replace("\"savedOn\":\"2026-12-25\"", "\"savedOn\":\"not-a-date\""),
+            encoded.replace("\"todayCount\":4", "\"todayCount\":-1"),
+            encoded.replace("\"username\":\"octo\"", "\"username\":123"),
+        )) {
+            assertNull(decodeSnapshot(bad), "expected damaged snapshot to be ignored: $bad")
+        }
+    }
+
+    @Test fun savedSnapshotOpensImmediatelyAndUpdatesWhenRefreshFinishes() = onMain {
+        val initial = viewModel()
+        initial.until(loaded(1))
+        val saved = assertNotNull(store.savedSnapshot, "successful load must save a snapshot")
+        assertEquals("octo", saved.username)
+        assertEquals(1, saved.stats.totalContributions)
+
+        val releaseNetwork = CompletableDeferred<Unit>()
+        val slowHttp = HttpClient(MockEngine { request ->
+            val body = request.body.toByteArray().decodeToString()
+            if ("thisMonth" !in body) return@MockEngine respond("", HttpStatusCode.NotFound)
+            releaseNetwork.await()
+            respond(contributions(login, ++loads, today))
+        })
+        try {
+            val reopened = viewModel(http = slowHttp)
+            val restored = reopened.until { it.onboarded && !it.isLoading && it.user != null }
+            assertEquals("octo", restored.user?.username)
+            assertEquals(1, restored.appState.stats.totalContributions)
+            assertEquals(DataFreshness.Cached(saved.savedOn, offline = false), restored.freshness)
+            assertTrue(restored.activity.isEmpty(), "snapshot must not restore recent activity")
+
+            releaseNetwork.complete(Unit)
+            val fresh = reopened.until { it.freshness == DataFreshness.Live && it.appState.stats.totalContributions == 2 }
+            assertEquals(2, fresh.appState.stats.totalContributions)
+            assertEquals(2, store.savedSnapshot?.stats?.totalContributions)
+        } finally {
+            releaseNetwork.complete(Unit)
+        }
+    }
+
+    @Test fun firstSignInWithoutSnapshotShowsLoadingScreen() = onMain {
+        val releaseNetwork = CompletableDeferred<Unit>()
+        val slowHttp = HttpClient(MockEngine { request ->
+            val body = request.body.toByteArray().decodeToString()
+            if ("thisMonth" !in body) return@MockEngine respond("", HttpStatusCode.NotFound)
+            releaseNetwork.await()
+            respond(contributions(login, ++loads, today))
+        })
+        try {
+            val vm = viewModel(http = slowHttp)
+            val waiting = vm.until { it.onboarded && it.isLoading }
+            assertNull(waiting.user, "must not show sample user before real data arrives")
+            assertEquals(DataFreshness.Live, waiting.freshness)
+            releaseNetwork.complete(Unit)
+            vm.until(loaded(1))
+        } finally {
+            releaseNetwork.complete(Unit)
+        }
+    }
+
+    @Test fun oldSnapshotCountsTodayAsZeroForMood() = onMain {
+        val dec24 = LocalDate(2026, 12, 24)
+        val dec25 = LocalDate(2026, 12, 25)
+        store.pets["octo"] = PetProfile(LocalDate(2026, 3, 4), variantSeed = 42L)
+
+        // Same day keeps today's count (8 -> EXCITED).
+        assertEquals(PetMood.EXCITED, sampleSnapshot(savedOn = dec24, todayCount = 8, currentStreak = 3, thisWeek = 10).moodOn(dec24))
+        // Earlier day treats today as 0: streak > 0 -> NEUTRAL, no streak & no week -> SLEEPING, no streak & week > 0 -> HUNGRY.
+        assertEquals(PetMood.NEUTRAL, sampleSnapshot(savedOn = dec24, todayCount = 8, currentStreak = 3, thisWeek = 10).moodOn(dec25))
+        assertEquals(PetMood.SLEEPING, sampleSnapshot(savedOn = dec24, todayCount = 8, currentStreak = 0, thisWeek = 0).moodOn(dec25))
+        assertEquals(PetMood.HUNGRY, sampleSnapshot(savedOn = dec24, todayCount = 8, currentStreak = 0, thisWeek = 4).moodOn(dec25))
+
+        val releaseNetwork = CompletableDeferred<Unit>()
+        val blockingHttp = HttpClient(MockEngine {
+            releaseNetwork.await()
+            respond("", HttpStatusCode.ServiceUnavailable)
+        })
+        try {
+            store.savedSnapshot = sampleSnapshot(savedOn = dec24, todayCount = 8, currentStreak = 3, thisWeek = 10)
+            val vm = viewModel(http = blockingHttp, currentDate = { dec25 })
+            val restored = vm.until { it.onboarded && !it.isLoading && it.user != null }
+            assertEquals(PetMood.NEUTRAL, restored.appState.mood, "old snapshot must not praise yesterday's commits")
+        } finally {
+            releaseNetwork.complete(Unit)
+        }
+    }
+
+    @Test fun failedRefreshAfterRestoreKeepsPetAndShowsOfflineMessage() = onMain {
+        val dec25 = LocalDate(2026, 12, 25)
+        store.pets["octo"] = PetProfile(LocalDate(2026, 3, 4), variantSeed = 42L)
+        store.savedSnapshot = sampleSnapshot(savedOn = dec25)
+        val failingHttp = HttpClient(MockEngine { throw IllegalStateException("No network") })
+
+        val vm = viewModel(http = failingHttp, currentDate = { LocalDate(2026, 12, 27) })
+        val state = vm.until { it.freshness == DataFreshness.Cached(dec25, offline = true) }
+        assertNull(state.error)
+        assertFalse(state.accessEnded)
+        assertFalse(state.isLoading)
+        assertEquals("Riley Chen", state.user?.displayName)
+        assertEquals(84, state.appState.petContributions)
+        assertEquals(42L, state.appState.variantSeed)
+        assertEquals("Couldn't reach GitHub. Showing your pet from 25 Dec.", offlineMessage(dec25))
+    }
+
+    @Test fun revokedAccessAfterRestoreShowsSignInMessage() = onMain {
+        val dec25 = LocalDate(2026, 12, 25)
+        store.pets["octo"] = PetProfile(LocalDate(2026, 3, 4), variantSeed = 42L)
+        store.savedSnapshot = sampleSnapshot(savedOn = dec25)
+        status = HttpStatusCode.Unauthorized
+
+        val vm = viewModel(currentDate = { LocalDate(2026, 12, 27) })
+        val state = vm.until { it.error != null }
+        assertTrue(state.accessEnded, "revoked access must still show sign-in message")
+        assertEquals(setOf("octo"), store.pets.keys, "pet must be kept")
+    }
+
+    @Test fun signingOutRemovesSnapshotAndNextLaunchShowsLoading() = onMain {
+        val vm = viewModel()
+        vm.until(loaded(1))
+        assertNotNull(store.savedSnapshot)
+
+        vm.signOut()
+        vm.until { !it.onboarded }
+        assertNull(store.savedSnapshot, "sign-out must remove the saved snapshot")
+
+        store.token = "t"
+        val releaseNetwork = CompletableDeferred<Unit>()
+        val blockingHttp = HttpClient(MockEngine { request ->
+            val body = request.body.toByteArray().decodeToString()
+            if ("thisMonth" !in body) return@MockEngine respond("", HttpStatusCode.NotFound)
+            releaseNetwork.await()
+            respond(contributions(login, ++loads, today))
+        })
+        try {
+            val next = viewModel(http = blockingHttp)
+            val loading = next.until { it.onboarded && it.isLoading }
+            assertNull(loading.user)
+            releaseNetwork.complete(Unit)
+            next.until(loaded(2))
+        } finally {
+            releaseNetwork.complete(Unit)
+        }
+    }
+
+    @Test fun newWorkIsCelebratedOnceAfterRestore() = onMain {
+        store.goals = listOf(Goal(GoalKind.WEEK_CONTRIBUTIONS, 5))
+        today = 3
+        viewModel().until(loaded(1))
+        assertEquals(Seen(3, emptySet()), store.seen)
+
+        // Even if a snapshot already holds unseen contributions, restoring it must neither celebrate nor mark seen.
+        store.savedSnapshot = sampleSnapshot(petContributions = 6, thisWeek = 6, totalContributions = 1)
+        val releaseNetwork = CompletableDeferred<Unit>()
+        today = 6
+        val gatingHttp = HttpClient(MockEngine { request ->
+            val body = request.body.toByteArray().decodeToString()
+            if ("thisMonth" !in body) return@MockEngine respond("", HttpStatusCode.NotFound)
+            releaseNetwork.await()
+            respond(contributions(login, ++loads, today))
+        })
+        try {
+            val vm = viewModel(http = gatingHttp)
+            val restored = vm.until { it.onboarded && !it.isLoading && it.user != null }
+            assertNull(restored.celebration, "snapshot restore must never start a celebration")
+            assertEquals(Seen(3, emptySet()), store.seen, "snapshot restore must never mark work as seen")
+
+            releaseNetwork.complete(Unit)
+            val fresh = vm.until { it.freshness == DataFreshness.Live && it.appState.stats.totalContributions == 2 }
+            assertEquals(Celebration(3, store.goals!!), fresh.celebration)
+
+            vm.celebrationShown()
+            vm.until { it.celebration == null }
+
+            // Next launch restores and refreshes without celebrating a second time.
+            val again = viewModel()
+            val after = again.until { it.freshness == DataFreshness.Live && it.appState.stats.totalContributions == 3 }
+            assertNull(after.celebration)
+        } finally {
+            releaseNetwork.complete(Unit)
         }
     }
 }

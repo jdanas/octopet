@@ -27,6 +27,11 @@ interface PetStore {
 
     suspend fun saveSeen(username: String, seen: Seen)
 
+    /** The last saved snapshot for the signed-in account, or null if none was saved or it is damaged. */
+    suspend fun snapshot(): Snapshot? = null
+
+    suspend fun saveSnapshot(snapshot: Snapshot) {}
+
     /** Forgets the token and the username. Pets, goals and XP stay, so signing in again brings them back. */
     suspend fun signOut()
 }

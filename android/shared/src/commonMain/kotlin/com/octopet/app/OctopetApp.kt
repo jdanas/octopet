@@ -35,7 +35,7 @@ fun OctopetApp(store: PetStore, sharer: ImageSharer) {
 }
 
 @Composable
-private fun OctopetApp(vm: MainViewModel, sharer: ImageSharer) {
+internal fun OctopetApp(vm: MainViewModel, sharer: ImageSharer = ImageSharer {}) {
     val state by vm.state.collectAsState()
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.onResume() }
 
