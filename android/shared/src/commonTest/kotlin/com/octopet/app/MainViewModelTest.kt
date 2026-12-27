@@ -122,6 +122,7 @@ class MainViewModelTest {
         currentDate: () -> LocalDate = { today() },
     ) = MainViewModel(store, http, clock, currentDate).also { viewModels += it }
 
+    private suspend fun MainViewModel.close() = viewModelScope.coroutineContext.job.cancelAndJoin()
     private suspend fun MainViewModel.until(done: (UiState) -> Boolean) = withTimeout(10.seconds) { state.first(done) }
     private fun loaded(total: Int): (UiState) -> Boolean =
         { !it.isLoading && !it.isRefreshing && it.appState.stats.totalContributions == total }
@@ -466,6 +467,7 @@ class MainViewModelTest {
         first.celebrationShown()
         first.refresh()
         first.until { loaded(2)(it) && it.celebration == null }
+        first.close()
         val originalPet = assertNotNull(store.pets["octo"])
         val originalSeen = assertNotNull(store.seenByUser["octo"])
         assertEquals("octo", store.savedSnapshot?.username)
@@ -493,6 +495,7 @@ class MainViewModelTest {
         // Sign out, rename again, and sign back in with the same GitHub ID.
         reopened.signOut()
         reopened.until { !it.onboarded }
+        reopened.close()
         store.token = "t"
         login = "octo-after-signout"
         val signedIn = viewModel()
@@ -523,6 +526,7 @@ class MainViewModelTest {
         first.celebrationShown()
         first.refresh()
         first.until { loaded(2)(it) && it.celebration == null }
+        first.close()
         val originalPet = assertNotNull(store.pets["octo"])
         val originalSeen = assertNotNull(store.seenByUser["octo"])
 
@@ -555,6 +559,7 @@ class MainViewModelTest {
 
         first.signOut()
         first.until { !it.onboarded }
+        first.close()
         store.token = "t"
         login = "someone-else"
         accountId = 202L
@@ -590,6 +595,7 @@ class MainViewModelTest {
         commits = emptyList()
         val first = viewModel()
         val loadedFirst = first.until { it.freshness == DataFreshness.Live && loaded(1)(it) && it.xp != null }
+        first.close()
         assertEquals(existingPet.variantSeed, loadedFirst.appState.variantSeed, "must keep existing pet without creating a new egg")
         assertEquals(existingPet, store.pets["octo"])
         assertEquals("octo", store.accountUsernames[101L], "must save the GitHub account ID")
