@@ -28,16 +28,18 @@ internal val Context.dataStore: DataStore<Preferences> by preferencesDataStore("
 internal val Context.secretsDataStore: DataStore<Preferences> by preferencesDataStore("octopet_secrets")
 
 private val KEY_USERNAME         = stringPreferencesKey("github_username")
+private val KEY_USER_ID          = longPreferencesKey("github_user_id")
 private val KEY_LEGACY_TOKEN     = stringPreferencesKey("github_token")
 private val KEY_SNAPSHOT         = stringPreferencesKey("pet_snapshot")
 internal val KEY_ENCRYPTED_TOKEN = stringPreferencesKey("github_token_enc")
 
-private fun goalsKey(username: String)     = stringPreferencesKey("goals/$username")
-private fun xpKey(username: String)        = stringPreferencesKey("xp/$username")
-private fun seenKey(username: String)      = stringPreferencesKey("seen/$username")
+private fun accountUsernameKey(accountId: Long) = stringPreferencesKey("account_username/$accountId")
+private fun goalsKey(username: String)          = stringPreferencesKey("goals/$username")
+private fun xpKey(username: String)             = stringPreferencesKey("xp/$username")
+private fun seenKey(username: String)           = stringPreferencesKey("seen/$username")
 // The suffix is "/<username>". Without it, they hold the single pet saved by earlier versions.
-private fun signupDateKey(suffix: String)  = stringPreferencesKey("pet_signup_date$suffix")
-private fun variantSeedKey(suffix: String) = longPreferencesKey("pet_variant_seed$suffix")
+private fun signupDateKey(suffix: String)       = stringPreferencesKey("pet_signup_date$suffix")
+private fun variantSeedKey(suffix: String)      = longPreferencesKey("pet_variant_seed$suffix")
 
 class DataStorePetStore internal constructor(
     private val context: Context,
@@ -109,6 +111,21 @@ class DataStorePetStore internal constructor(
         }
     }
 
+    override suspend fun saveAccount(accountId: Long, username: String) {
+        if (accountId <= 0L || username.isBlank()) return
+        context.dataStore.edit { prefs ->
+            prefs[KEY_USERNAME]?.ifEmpty { null }?.let { prefs.assignOldPet(it) }
+            val previousUsername = prefs[accountUsernameKey(accountId)]?.ifBlank { null }
+                ?: if (prefs[KEY_USER_ID] == accountId) prefs[KEY_USERNAME]?.ifBlank { null } else null
+            if (previousUsername != null && previousUsername != username) {
+                prefs.moveAccountData(from = previousUsername, to = username)
+            }
+            prefs[accountUsernameKey(accountId)] = username
+            prefs[KEY_USER_ID] = accountId
+            prefs[KEY_USERNAME] = username
+        }
+    }
+
     override suspend fun savePetProfile(username: String, profile: PetProfile) {
         context.dataStore.edit { it.writePet("/$username", profile) }
     }
@@ -149,6 +166,7 @@ class DataStorePetStore internal constructor(
             context.dataStore.edit { prefs ->
                 prefs[KEY_USERNAME]?.ifEmpty { null }?.let { prefs.assignOldPet(it) }
                 prefs.remove(KEY_USERNAME)
+                prefs.remove(KEY_USER_ID)
                 prefs.remove(KEY_LEGACY_TOKEN)
                 prefs.remove(KEY_SNAPSHOT)
             }
@@ -173,4 +191,23 @@ private fun MutablePreferences.assignOldPet(owner: String) {
     writePet("/$owner", pet)
     remove(signupDateKey(""))
     remove(variantSeedKey(""))
+}
+
+private fun MutablePreferences.moveAccountData(from: String, to: String) {
+    readPet("/$from")?.let { writePet("/$to", it) }
+    remove(signupDateKey("/$from"))
+    remove(variantSeedKey("/$from"))
+
+    this[goalsKey(from)]?.let { this[goalsKey(to)] = it }
+    remove(goalsKey(from))
+
+    this[xpKey(from)]?.let { this[xpKey(to)] = it }
+    remove(xpKey(from))
+
+    this[seenKey(from)]?.let { this[seenKey(to)] = it }
+    remove(seenKey(from))
+
+    this[KEY_SNAPSHOT]?.let(::decodeSnapshot)?.takeIf { it.username == from }?.let { snap ->
+        this[KEY_SNAPSHOT] = snap.copy(username = to).encode()
+    }
 }

@@ -6,7 +6,10 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.test.platform.app.InstrumentationRegistry
+import com.octopet.app.data.Goal
+import com.octopet.app.data.GoalKind
 import com.octopet.app.data.PetProfile
+import com.octopet.app.data.Seen
 import com.octopet.app.data.Snapshot
 import com.octopet.app.data.Stats
 import com.octopet.app.data.XpLedger
@@ -261,5 +264,140 @@ class DataStorePetStoreTest {
         }
         assertNull(DataStorePetStore(context).snapshot())
         assertEquals(pet, store.petProfile("octo"))
+    }
+
+    @Test fun sameAccountIdWithNewUsernameMovesDataAndSnapshotAndDeletesOldCopies() = runTest {
+        val goals = listOf(Goal(GoalKind.STREAK, 14), Goal(GoalKind.MONTH_PRS, 6))
+        val ledger = XpLedger(mapOf("0a1b2c3d4e5f" to 75), LocalDate(2026, 3, 4))
+        val seen = Seen(84, setOf(GoalKind.STREAK))
+        val snap = sampleSnapshot()
+
+        store.saveAccount(101L, "octo")
+        store.savePetProfile("octo", pet)
+        store.saveGoals("octo", goals)
+        store.saveXpLedger("octo", ledger)
+        store.saveSeen("octo", seen)
+        store.saveSnapshot(snap)
+
+        DataStorePetStore(context).saveAccount(101L, "octo-new")
+
+        val reloaded = DataStorePetStore(context)
+        assertEquals(pet, reloaded.petProfile("octo-new"))
+        assertEquals(goals, reloaded.goals("octo-new"))
+        assertEquals(ledger, reloaded.xpLedger("octo-new"))
+        assertEquals(seen, reloaded.seen("octo-new"))
+        assertEquals(snap.copy(username = "octo-new"), reloaded.snapshot())
+
+        assertNull(reloaded.petProfile("octo"), "old username must not keep a reachable pet copy")
+        assertNull(reloaded.goals("octo"))
+        assertNull(reloaded.xpLedger("octo"))
+        assertNull(reloaded.seen("octo"))
+
+        // Calling saveAccount again with the same ID and new username is idempotent.
+        reloaded.saveAccount(101L, "octo-new")
+        assertEquals(pet, reloaded.petProfile("octo-new"))
+        assertEquals(snap.copy(username = "octo-new"), reloaded.snapshot())
+
+        // Renaming after sign-out still moves the account data.
+        reloaded.signOut()
+        assertNull(context.dataStore.data.first()[longPreferencesKey("github_user_id")])
+        DataStorePetStore(context).saveAccount(101L, "octo-after-signout")
+        val afterSignOut = DataStorePetStore(context)
+        assertEquals(pet, afterSignOut.petProfile("octo-after-signout"))
+        assertEquals(goals, afterSignOut.goals("octo-after-signout"))
+        assertEquals(ledger, afterSignOut.xpLedger("octo-after-signout"))
+        assertEquals(seen, afterSignOut.seen("octo-after-signout"))
+        assertNull(afterSignOut.petProfile("octo-new"))
+        assertNull(afterSignOut.goals("octo-new"))
+        assertNull(afterSignOut.xpLedger("octo-new"))
+        assertNull(afterSignOut.seen("octo-new"))
+    }
+
+    @Test fun sameAccountIdWithSameUsernameLeavesDataInPlace() = runTest {
+        val goals = listOf(Goal(GoalKind.STREAK, 14))
+        val ledger = XpLedger(mapOf("0a1b2c3d4e5f" to 75), LocalDate(2026, 3, 4))
+        val seen = Seen(84, setOf(GoalKind.STREAK))
+        val snap = sampleSnapshot()
+
+        store.saveAccount(101L, "octo")
+        store.savePetProfile("octo", pet)
+        store.saveGoals("octo", goals)
+        store.saveXpLedger("octo", ledger)
+        store.saveSeen("octo", seen)
+        store.saveSnapshot(snap)
+
+        DataStorePetStore(context).saveAccount(101L, "octo")
+
+        val reloaded = DataStorePetStore(context)
+        assertEquals(pet, reloaded.petProfile("octo"))
+        assertEquals(goals, reloaded.goals("octo"))
+        assertEquals(ledger, reloaded.xpLedger("octo"))
+        assertEquals(seen, reloaded.seen("octo"))
+        assertEquals(snap, reloaded.snapshot())
+    }
+
+    @Test fun differentAccountIdDoesNotInheritOldPet() = runTest {
+        val goals = listOf(Goal(GoalKind.STREAK, 14))
+        val ledger = XpLedger(mapOf("0a1b2c3d4e5f" to 75), LocalDate(2026, 3, 4))
+        val seen = Seen(84, setOf(GoalKind.STREAK))
+        val snap = sampleSnapshot()
+
+        store.saveAccount(101L, "octo")
+        store.savePetProfile("octo", pet)
+        store.saveGoals("octo", goals)
+        store.saveXpLedger("octo", ledger)
+        store.saveSeen("octo", seen)
+        store.saveSnapshot(snap)
+
+        DataStorePetStore(context).saveAccount(202L, "other")
+
+        val reloaded = DataStorePetStore(context)
+        assertNull(reloaded.petProfile("other"))
+        assertNull(reloaded.goals("other"))
+        assertNull(reloaded.xpLedger("other"))
+        assertNull(reloaded.seen("other"))
+        assertEquals(pet, reloaded.petProfile("octo"))
+        assertEquals(goals, reloaded.goals("octo"))
+        assertEquals(ledger, reloaded.xpLedger("octo"))
+        assertEquals(seen, reloaded.seen("octo"))
+        assertEquals(snap, reloaded.snapshot(), "another account must not take over the old snapshot")
+    }
+
+    @Test fun missingAccountIdOnOldInstallSavesIdWithoutWipingPet() = runTest {
+        val goals = listOf(Goal(GoalKind.STREAK, 14))
+        val ledger = XpLedger(mapOf("0a1b2c3d4e5f" to 75), LocalDate(2026, 3, 4))
+        val seen = Seen(84, setOf(GoalKind.STREAK))
+        val snap = sampleSnapshot()
+
+        // Existing install: username and per-user data exist, but no account ID was saved yet.
+        store.saveCredentials("octo", "octopet_test_token_old_install")
+        store.savePetProfile("octo", pet)
+        store.saveGoals("octo", goals)
+        store.saveXpLedger("octo", ledger)
+        store.saveSeen("octo", seen)
+        store.saveSnapshot(snap)
+
+        DataStorePetStore(context).saveAccount(101L, "octo")
+
+        val afterLink = DataStorePetStore(context)
+        assertEquals(pet, afterLink.petProfile("octo"))
+        assertEquals(goals, afterLink.goals("octo"))
+        assertEquals(ledger, afterLink.xpLedger("octo"))
+        assertEquals(seen, afterLink.seen("octo"))
+        assertEquals(snap, afterLink.snapshot())
+        assertEquals(101L, context.dataStore.data.first()[longPreferencesKey("github_user_id")])
+
+        // A later rename now moves all existing data to the new username.
+        afterLink.saveAccount(101L, "octo-renamed")
+        val afterRename = DataStorePetStore(context)
+        assertEquals(pet, afterRename.petProfile("octo-renamed"))
+        assertEquals(goals, afterRename.goals("octo-renamed"))
+        assertEquals(ledger, afterRename.xpLedger("octo-renamed"))
+        assertEquals(seen, afterRename.seen("octo-renamed"))
+        assertEquals(snap.copy(username = "octo-renamed"), afterRename.snapshot())
+        assertNull(afterRename.petProfile("octo"))
+        assertNull(afterRename.goals("octo"))
+        assertNull(afterRename.xpLedger("octo"))
+        assertNull(afterRename.seen("octo"))
     }
 }
