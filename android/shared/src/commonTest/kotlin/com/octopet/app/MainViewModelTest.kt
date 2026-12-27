@@ -289,6 +289,25 @@ class MainViewModelTest {
         assertEquals(130, store.ledgers["octo"]?.total)
     }
 
+    @Test fun theDemoSavesNothingAndLeadsBackToSignIn() = onMain {
+        store.token = null
+        val vm = viewModel()
+        vm.startDemo()
+        assertTrue(vm.state.value.demo)
+        vm.setGoals(listOf(Goal(GoalKind.STREAK, 3)))
+        assertEquals(3, vm.state.value.goals.single().target)
+        vm.refresh()
+        vm.onResume()
+        assertFalse(vm.state.value.isRefreshing)
+
+        vm.leaveDemo()
+        assertEquals(UiState(introSeen = true), vm.state.value)
+        assertNull(store.goals)
+        assertNull(store.savedSnapshot)
+        assertTrue(store.pets.isEmpty())
+        assertEquals(0, loads)
+    }
+
     @Test fun revokedAccessOffersSignInAndKeepsThePet() = onMain {
         val vm = viewModel()
         vm.until(loaded(1))

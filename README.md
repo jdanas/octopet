@@ -7,6 +7,7 @@ Your GitHub contributions hatch the egg and grow the pet. Commits earn XP, and y
 ## Features
 
 - **GitHub sign-in.** You enter a short code on GitHub instead of pasting a token. The token is kept in the Keychain on iOS. On Android it is encrypted with the Android Keystore and left out of backups.
+- **Demo mode.** Look around with sample data before connecting GitHub.
 - **Mystery egg.** Each account gets one of 8 colors at sign-up. The pet grows through 5 stages (egg, sprout, hatchling, fledgling, elder) on the contributions you make after signing up.
 - **A pet that reacts.** Tap it, pet it or wake it up. It eats new contributions and celebrates goals and level-ups.
 - **Commit XP and levels.** Commits on default branches are scored by kind and size. Earned XP is saved per account and never goes down.
@@ -49,6 +50,19 @@ cd android
 ```
 
 In GitHub Actions, the `android` job builds and uploads an installable debug APK under `android-debug-apk` (kept for 14 days) on pull requests, pushes to `main`, and manual `workflow_dispatch` runs. The `android-device` job runs these tests on an Android emulator and uploads the launch and screen screenshots, test reports, and crash log under the `android-device` workflow artifact.
+
+#### Release build for Google Play
+
+`:app:bundleRelease` builds `app/build/outputs/bundle/release/app-release.aab`. It is signed with the upload key described in `android/keystore.properties`, which git ignores:
+
+```properties
+storeFile=/path/to/octopet-upload.jks
+storePassword=…
+keyAlias=upload
+keyPassword=…
+```
+
+Without that file it is signed with the debug key, which works for testing but which Google Play refuses. Raise `versionCode` in `app/build.gradle.kts` for every upload.
 
 ### iOS
 

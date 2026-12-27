@@ -8,6 +8,8 @@ android/.gradle/
 android/build/
 android/app/build/
 android/local.properties
+android/keystore.properties
+*.jks
 android/.idea/
 android/*.iml
 android/**/*.iml

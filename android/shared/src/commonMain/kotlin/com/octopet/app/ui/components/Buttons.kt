@@ -11,11 +11,13 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.octopet.app.data.PRIVACY_POLICY_URL
 import com.octopet.app.ui.theme.*
 
 @Composable
@@ -51,6 +53,12 @@ fun SmallButton(label: String, onClick: () -> Unit) {
 @Composable
 fun QuietButton(label: String, modifier: Modifier = Modifier, color: Color = InkMuted, onClick: () -> Unit) {
     TextButton(onClick, modifier) { Text(label, color = color) }
+}
+
+@Composable
+fun PrivacyLink(modifier: Modifier = Modifier) {
+    val uriHandler = LocalUriHandler.current
+    QuietButton("Privacy policy", modifier) { uriHandler.openUri(PRIVACY_POLICY_URL) }
 }
 
 @Composable

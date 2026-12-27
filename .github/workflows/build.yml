@@ -45,12 +45,12 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - name: Build app and device test APK
-        run: ./gradlew :app:assembleDebug :shared:packageAndroidDeviceTest
+        run: ./gradlew :app:assembleDebug :app:assembleRelease :shared:packageAndroidDeviceTest
         working-directory: android
       - name: Run emulator checks
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
-          api-level: 35
+          api-level: 36
           target: google_apis
           arch: x86_64
           script: .github/scripts/android-device.sh

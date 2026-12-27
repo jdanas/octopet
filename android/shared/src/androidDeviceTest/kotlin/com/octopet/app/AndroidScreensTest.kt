@@ -17,7 +17,7 @@ import com.octopet.app.data.BadgeHistory
 import com.octopet.app.data.BadgesState
 import com.octopet.app.data.CommitKind
 import com.octopet.app.data.CommitScore
-import com.octopet.app.data.MockData
+import com.octopet.app.data.DemoData
 import com.octopet.app.data.PetMood
 import com.octopet.app.data.PetStage
 import com.octopet.app.data.ScoredCommit
@@ -38,8 +38,8 @@ class AndroidScreensTest {
         val badges = computeBadges(
             BadgeHistory(
                 dailyContributions = mapOf("2026-03-01" to 50, "2026-03-02" to 60),
-                mergedPrs = MockData.stats.prs,
-                reviewedPrs = MockData.stats.reviewsThisMonth,
+                mergedPrs = DemoData.stats.prs,
+                reviewedPrs = DemoData.stats.reviewsThisMonth,
                 publicContributions = 15,
                 languages = setOf("Kotlin", "Swift", "TypeScript", "Python", "Go"),
                 firstNightCommit = "2026-03-10",
@@ -52,12 +52,12 @@ class AndroidScreensTest {
             appState = AppState(
                 stage = PetStage.HATCHLING,
                 mood = PetMood.HAPPY,
-                stats = MockData.stats,
+                stats = DemoData.stats,
                 petContributions = 84,
                 variantSeed = 42L,
             ),
-            user = MockData.user,
-            grid = MockData.generateContributionGrid(),
+            user = DemoData.user,
+            grid = DemoData.generateContributionGrid(),
             activity = listOf(
                 ActivityItem(ActivityKind.COMMIT, "octopet", "feat: wire bundled fonts", "2h"),
                 ActivityItem(ActivityKind.PR, "octopet", "Add Android emulator checks", "1d"),
@@ -113,7 +113,7 @@ class AndroidScreensTest {
 
         onNodeWithText("Profile").performClick()
         mainClock.advanceTimeBy(500)
-        onNodeWithText("@octocoder").assertIsDisplayed()
+        onNodeWithText("@demo").assertIsDisplayed()
         capture("profile")
     }
 }

@@ -2,6 +2,7 @@ package com.octopet.app
 
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -39,7 +40,7 @@ internal fun OctopetApp(vm: MainViewModel, sharer: ImageSharer = ImageSharer {})
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.onResume() }
 
     when {
-        !state.onboarded    -> OnboardingScreen(uiState = state, onStartOAuth = vm::startOAuth)
+        !state.onboarded    -> OnboardingScreen(uiState = state, onStartOAuth = vm::startOAuth, onStartDemo = vm::startDemo)
         state.isLoading     -> LoadingScreen()
         state.error != null -> ErrorScreen(
             message = state.error!!,
@@ -51,7 +52,7 @@ internal fun OctopetApp(vm: MainViewModel, sharer: ImageSharer = ImageSharer {})
         else -> MainContent(
             state = state,
             onRetryBadges = vm::retryBadges,
-            onSignOut = vm::signOut,
+            onSignOut = if (state.demo) vm::leaveDemo else vm::signOut,
             onRefresh = vm::refresh,
             onRefreshErrorShown = vm::dismissRefreshError,
             onGoalsChange = vm::setGoals,
@@ -111,7 +112,14 @@ internal fun MainContent(
                 sharer = sharer,
                 onClose = { openedName = null },
             )
-            null -> TabScaffold(activeTab, { activeTabName = it.name }, state.isRefreshing, onRefresh, snackbar) {
+            null -> TabScaffold(
+                activeTab = activeTab,
+                onTabSelected = { activeTabName = it.name },
+                isRefreshing = state.isRefreshing,
+                onRefresh = onRefresh,
+                snackbar = snackbar,
+                onLeaveDemo = onSignOut.takeIf { state.demo },
+            ) {
                 when (activeTab) {
                     Tab.HOME    -> HomeScreen(
                         state = state.appState,
@@ -132,6 +140,7 @@ internal fun MainContent(
                         grid = state.grid,
                         badges = state.badges,
                         user = user,
+                        demo = state.demo,
                         onSignOut = onSignOut,
                         onShowCard = { openedName = Cover.CARD.name },
                         onReplayHatching = { openedName = Cover.HATCHING.name },
@@ -150,12 +159,18 @@ private fun TabScaffold(
     isRefreshing: Boolean,
     onRefresh: () -> Unit,
     snackbar: SnackbarHostState,
+    onLeaveDemo: (() -> Unit)?,
     content: @Composable BoxScope.() -> Unit,
 ) {
     Scaffold(
         containerColor = Paper,
         snackbarHost = { SnackbarHost(snackbar) },
-        bottomBar = { TabBar(activeTab, onTabSelected) },
+        bottomBar = {
+            Column {
+                if (onLeaveDemo != null) DemoBar(onLeaveDemo)
+                TabBar(activeTab, onTabSelected)
+            }
+        },
     ) { innerPadding ->
         PullToRefreshBox(
             isRefreshing = isRefreshing,

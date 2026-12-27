@@ -24,7 +24,7 @@ adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 
 # ── Smoke launch ─────────────────────────────────────────────────────────────
 launch_rc=0
-adb shell am start -W -n com.octopet.app/.MainActivity || launch_rc=$?
+adb shell am start -W -n com.kadelabs.octopet/com.octopet.app.MainActivity || launch_rc=$?
 sleep 5
 adb exec-out screencap -p > "$out/launch.png" || true
 adb logcat -d -b crash > "$out/crash.log" || true
@@ -36,25 +36,25 @@ if [ "$launch_rc" -ne 0 ]; then
   exit "$launch_rc"
 fi
 
-if ! adb shell pidof com.octopet.app | grep -q '[0-9]'; then
-  echo "ERROR: com.octopet.app is not running after launch" >&2
+if ! adb shell pidof com.kadelabs.octopet | grep -q '[0-9]'; then
+  echo "ERROR: com.kadelabs.octopet is not running after launch" >&2
   cat "$out/crash.log" >&2
   exit 1
 fi
 
-if grep -q "com.octopet.app" "$out/crash.log"; then
-  echo "ERROR: crash log mentions com.octopet.app" >&2
+if grep -q "com.kadelabs.octopet" "$out/crash.log"; then
+  echo "ERROR: crash log mentions com.kadelabs.octopet" >&2
   cat "$out/crash.log" >&2
   exit 1
 fi
 
 # ── Helpers ──────────────────────────────────────────────────────────────────
 seed_old_version() {
-  adb shell am force-stop com.octopet.app || true
-  adb shell pm clear com.octopet.app >/dev/null
+  adb shell am force-stop com.kadelabs.octopet || true
+  adb shell pm clear com.kadelabs.octopet >/dev/null
   local b64
   b64=$(base64 < "$FIXTURE" | tr -d '\n')
-  adb shell "run-as com.octopet.app sh -c 'mkdir -p files/datastore && printf %s \"$b64\" | base64 -d > files/datastore/octopet_prefs.preferences_pb'"
+  adb shell "run-as com.kadelabs.octopet sh -c 'mkdir -p files/datastore && printf %s \"$b64\" | base64 -d > files/datastore/octopet_prefs.preferences_pb'"
 }
 
 wait_for_ui_text() {
@@ -120,7 +120,7 @@ PY
 # ── Live A: updating from old version ────────────────────────────────────────
 echo "=== Live A: updating from old version ==="
 seed_old_version
-adb shell am start -W -n com.octopet.app/.MainActivity >/dev/null
+adb shell am start -W -n com.kadelabs.octopet/com.octopet.app.MainActivity >/dev/null
 live_a_ui_ok=0
 if wait_for_ui_text "GitHub signed you out" "$out/live-a-ui.xml" 20; then
   live_a_ui_ok=1
@@ -134,14 +134,14 @@ else
 fi
 
 # Check that the made-up token appears in NO file under app's files/ directory.
-app_files=$(adb shell "run-as com.octopet.app find files -type f" | tr -d '\r')
+app_files=$(adb shell "run-as com.kadelabs.octopet find files -type f" | tr -d '\r')
 echo "Live A app files:" | tee "$out/live-a-files.txt"
 printf '%s\n' "$app_files" | tee -a "$out/live-a-files.txt"
 token_leaked=0
 while IFS= read -r relpath; do
   [ -z "$relpath" ] && continue
   dump_file="$out/live-a-$(printf '%s' "$relpath" | tr '/.' '__').bin"
-  adb exec-out run-as com.octopet.app cat "$relpath" > "$dump_file"
+  adb exec-out run-as com.kadelabs.octopet cat "$relpath" > "$dump_file"
   if python3 -c "import pathlib, sys; sys.exit(0 if sys.argv[2].encode() in pathlib.Path(sys.argv[1]).read_bytes() else 1)" "$dump_file" "$FIXTURE_TOKEN"; then
     fail "Live A: made-up token found in plaintext in $relpath"
     token_leaked=1
@@ -152,7 +152,7 @@ if [ "$token_leaked" -eq 0 ]; then
 fi
 
 # Check pet date and seed are still in octopet_prefs.
-adb exec-out run-as com.octopet.app cat files/datastore/octopet_prefs.preferences_pb > "$out/live-a-prefs.pb"
+adb exec-out run-as com.kadelabs.octopet cat files/datastore/octopet_prefs.preferences_pb > "$out/live-a-prefs.pb"
 live_a_prefs_json=$(decode_prefs_py "$out/live-a-prefs.pb")
 echo "Live A octopet_prefs: $live_a_prefs_json" | tee "$out/live-a-prefs.json"
 if ! python3 - "$live_a_prefs_json" "$FIXTURE_DATE" "$FIXTURE_SEED" <<'PY'
@@ -194,7 +194,7 @@ else
   fi
   adb exec-out screencap -p > "$out/live-b.png" || true
 
-  adb exec-out run-as com.octopet.app cat files/datastore/octopet_prefs.preferences_pb > "$out/live-b-prefs.pb"
+  adb exec-out run-as com.kadelabs.octopet cat files/datastore/octopet_prefs.preferences_pb > "$out/live-b-prefs.pb"
   live_b_prefs_json=$(decode_prefs_py "$out/live-b-prefs.pb")
   echo "Live B octopet_prefs: $live_b_prefs_json" | tee "$out/live-b-prefs.json"
   if ! python3 - "$live_b_prefs_json" "$FIXTURE_DATE" "$FIXTURE_SEED" <<'PY'
@@ -210,8 +210,8 @@ PY
     echo "PASS: Live B pet preserved and no token in octopet_prefs"
   fi
 
-  if adb shell "run-as com.octopet.app test -f files/datastore/octopet_secrets.preferences_pb"; then
-    adb exec-out run-as com.octopet.app cat files/datastore/octopet_secrets.preferences_pb > "$out/live-b-secrets.pb"
+  if adb shell "run-as com.kadelabs.octopet test -f files/datastore/octopet_secrets.preferences_pb"; then
+    adb exec-out run-as com.kadelabs.octopet cat files/datastore/octopet_secrets.preferences_pb > "$out/live-b-secrets.pb"
     live_b_secrets_json=$(decode_prefs_py "$out/live-b-secrets.pb")
     echo "Live B octopet_secrets: $live_b_secrets_json" | tee "$out/live-b-secrets.json"
     if [ "$live_b_secrets_json" != "{}" ]; then
@@ -227,7 +227,7 @@ fi
 # ── Live C: backup exclusion ─────────────────────────────────────────────────
 echo "=== Live C: backup exclusion ==="
 seed_old_version
-adb shell am start -W -n com.octopet.app/.MainActivity >/dev/null
+adb shell am start -W -n com.kadelabs.octopet/com.octopet.app.MainActivity >/dev/null
 wait_for_ui_text "GitHub signed you out" "$out/live-c-ui.xml" 20 || true
 
 adb root >/dev/null 2>&1 || true
@@ -244,19 +244,19 @@ else
   adb shell bmgr enable true | tee "$out/live-c-bmgr.log"
   adb shell bmgr transport "$local_transport" | tee -a "$out/live-c-bmgr.log"
   adb shell bmgr init "$local_transport" | tee -a "$out/live-c-bmgr.log" || true
-  adb shell bmgr backupnow com.octopet.app | tee -a "$out/live-c-bmgr.log"
+  adb shell bmgr backupnow com.kadelabs.octopet | tee -a "$out/live-c-bmgr.log"
 
-  backup_paths=$(adb shell "find /data /cache -path '*backup*' -o -path '*localtransport*' 2>/dev/null | grep 'com.octopet.app' || true" | tr -d '\r')
+  backup_paths=$(adb shell "find /data /cache -path '*backup*' -o -path '*localtransport*' 2>/dev/null | grep 'com.kadelabs.octopet' || true" | tr -d '\r')
   echo "Backup candidate paths:" | tee "$out/live-c-paths.txt"
   printf '%s\n' "$backup_paths" | tee -a "$out/live-c-paths.txt"
 
-  backup_file=$(printf '%s\n' "$backup_paths" | grep '_full/com.octopet.app' | head -n 1 || true)
+  backup_file=$(printf '%s\n' "$backup_paths" | grep '_full/com.kadelabs.octopet' | head -n 1 || true)
   if [ -z "$backup_file" ]; then
     backup_file=$(printf '%s\n' "$backup_paths" | head -n 1 || true)
   fi
 
   if [ -z "$backup_file" ]; then
-    fail "Live C: could not locate backup file for com.octopet.app"
+    fail "Live C: could not locate backup file for com.kadelabs.octopet"
   else
     adb exec-out cat "$backup_file" > "$out/live-c-backup.bin"
     if ! python3 - "$out/live-c-backup.bin" "$FIXTURE_TOKEN" "$FIXTURE_DATE" <<'PY' | tee "$out/live-c-inspect.txt"
@@ -317,16 +317,16 @@ fi
 
 adb unroot >/dev/null 2>&1 || true
 adb wait-for-device
-adb shell pm clear com.octopet.app >/dev/null || true
+adb shell pm clear com.kadelabs.octopet >/dev/null || true
 
 # ── Live D: onboarding survives rotation to landscape ────────────────────────
 echo "=== Live D: onboarding rotation to landscape ==="
 adb shell settings put system accelerometer_rotation 0 || true
 adb shell settings put system user_rotation 0 || true
 adb shell wm user-rotation lock 0 >/dev/null 2>&1 || true
-adb shell am force-stop com.octopet.app || true
-adb shell pm clear com.octopet.app >/dev/null
-adb shell am start -W -n com.octopet.app/.MainActivity >/dev/null
+adb shell am force-stop com.kadelabs.octopet || true
+adb shell pm clear com.kadelabs.octopet >/dev/null
+adb shell am start -W -n com.kadelabs.octopet/com.octopet.app.MainActivity >/dev/null
 
 if ! wait_for_ui_text "Skip intro" "$out/live-d-portrait-ui.xml" 15; then
   adb exec-out screencap -p > "$out/live-d-portrait.png" || true
@@ -444,7 +444,7 @@ for _ in $(seq 1 10); do
     break
   fi
 done
-adb shell pm clear com.octopet.app >/dev/null || true
+adb shell pm clear com.kadelabs.octopet >/dev/null || true
 
 # ── Live E: saved pet opens offline in airplane mode ─────────────────────────
 echo "=== Live E: saved pet offline in airplane mode ==="
@@ -454,16 +454,16 @@ restore_network() {
 }
 trap restore_network EXIT
 
-adb shell am force-stop com.octopet.app || true
-adb shell pm clear com.octopet.app >/dev/null
+adb shell am force-stop com.kadelabs.octopet || true
+adb shell pm clear com.kadelabs.octopet >/dev/null
 saved_b64=$(base64 < "$SAVED_FIXTURE" | tr -d '\n')
-adb shell "run-as com.octopet.app sh -c 'mkdir -p files/datastore && printf %s \"$saved_b64\" | base64 -d > files/datastore/octopet_prefs.preferences_pb'"
+adb shell "run-as com.kadelabs.octopet sh -c 'mkdir -p files/datastore && printf %s \"$saved_b64\" | base64 -d > files/datastore/octopet_prefs.preferences_pb'"
 
 adb shell cmd connectivity airplane-mode enable
 sleep 3
 echo "airplane_mode=$(adb shell cmd connectivity airplane-mode | tr -d '\r')" | tee "$out/live-e-airplane.txt"
 
-adb shell am start -W -n com.octopet.app/.MainActivity >/dev/null
+adb shell am start -W -n com.kadelabs.octopet/com.octopet.app.MainActivity >/dev/null
 for _ in $(seq 1 15); do
   adb shell uiautomator dump /sdcard/Download/ui-dump.xml >/dev/null 2>&1 || true
   adb exec-out cat /sdcard/Download/ui-dump.xml > "$out/live-e-offline-ui.xml" 2>/dev/null || true
@@ -526,7 +526,7 @@ PY
 then
   fail "Live E: offline saved pet check failed (see live-e-check.txt)"
 fi
-adb shell pm clear com.octopet.app >/dev/null || true
+adb shell pm clear com.kadelabs.octopet >/dev/null || true
 
 # ── Instrumented device tests ────────────────────────────────────────────────
 echo "=== Running connectedAndroidDeviceTest ==="
@@ -565,14 +565,59 @@ then
   fail "connectedAndroidDeviceTest ran 0 tests"
 fi
 
+# ── Release build: code shrinking can break what the debug build does fine ───
+echo "=== Release build ==="
+adb uninstall com.kadelabs.octopet >/dev/null
+adb install android/app/build/outputs/apk/release/app-release.apk
+adb logcat -b crash -c || true
+adb shell am start -W -n com.kadelabs.octopet/com.octopet.app.MainActivity >/dev/null
+
+tap_text() {
+  local xml="$out/release-ui.xml" at
+  wait_for_ui_text "text=\"$1\"" "$xml" 10 || { fail "Release: '$1' is not on screen"; return; }
+  at=$(python3 - "$xml" "$1" <<'PY'
+import re, sys, xml.etree.ElementTree as ET
+node = next(n for n in ET.parse(sys.argv[1]).iter("node") if n.get("text") == sys.argv[2])
+x1, y1, x2, y2 = map(int, re.findall(r"\d+", node.get("bounds")))
+print((x1 + x2) // 2, (y1 + y2) // 2)
+PY
+)
+  # shellcheck disable=SC2086
+  adb shell input tap $at
+}
+
+expect_text() {
+  if wait_for_ui_text "$1" "$out/release-ui.xml" 10; then echo "PASS: Release shows '$1'"; else fail "Release: no '$1'"; fi
+}
+
+tap_text "Skip intro"
+tap_text "Try the demo"
+expect_text "Hey, Riley"
+adb exec-out screencap -p > "$out/release-demo.png" || true
+for page in "Goals:Your targets" "Badges:Century Club" "Profile:@demo"; do
+  tap_text "${page%%:*}"
+  expect_text "${page#*:}"
+done
+tap_text "Connect GitHub"
+tap_text "Connect with GitHub"
+expect_text "Enter this code at:"
+adb exec-out screencap -p > "$out/release-sign-in.png" || true
+adb logcat -d -b crash > "$out/release-crash.log" || true
+if grep -q "com.kadelabs.octopet" "$out/release-crash.log"; then
+  fail "Release build crashed"
+  cat "$out/release-crash.log" >&2
+fi
+adb uninstall com.kadelabs.octopet >/dev/null
+adb install android/app/build/outputs/apk/debug/app-debug.apk
+
 # ── Launch probe (9 cold starts after emulator post-boot services settle) ────
 echo "=== Launch probe (9 cold starts) ==="
-adb shell pm clear com.octopet.app >/dev/null
+adb shell pm clear com.kadelabs.octopet >/dev/null
 : > "$out/launch-probe.txt"
 for i in 1 2 3 4 5 6 7 8 9; do
-  adb shell am force-stop com.octopet.app
+  adb shell am force-stop com.kadelabs.octopet
   sleep 1
-  start_out=$(adb shell am start -W -n com.octopet.app/.MainActivity)
+  start_out=$(adb shell am start -W -n com.kadelabs.octopet/com.octopet.app.MainActivity)
   total_ms=$(printf '%s\n' "$start_out" | awk -F': ' '/TotalTime:/ {gsub(/\r/, "", $2); print $2}')
   if [ -z "$total_ms" ]; then
     fail "Launch probe run $i missing TotalTime"

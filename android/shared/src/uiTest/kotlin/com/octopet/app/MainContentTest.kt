@@ -37,7 +37,7 @@ import com.octopet.app.data.CommitKind
 import com.octopet.app.data.CommitScore
 import com.octopet.app.data.DataFreshness
 import com.octopet.app.data.Goal
-import com.octopet.app.data.MockData
+import com.octopet.app.data.DemoData
 import com.octopet.app.data.PetProfile
 import com.octopet.app.data.PetStage
 import com.octopet.app.data.PetStore
@@ -68,7 +68,7 @@ class MainContentTest {
         // The pet animates forever, so the test must not wait for the screen to go idle.
         mainClock.autoAdvance = false
         val badge = Badge("century", "Century Club", "100 contributions", BadgeIcon.TROPHY, earned = true)
-        val state = UiState(onboarded = true, user = MockData.user, badges = BadgesState.Loaded(listOf(badge)))
+        val state = UiState(onboarded = true, user = DemoData.user, badges = BadgesState.Loaded(listOf(badge)))
         setContent {
             OctopetTheme { MainContent(state, onRetryBadges = {}, onSignOut = {}) }
         }
@@ -82,14 +82,37 @@ class MainContentTest {
         onNodeWithText("Hey, Riley").assertIsDisplayed()
         open("Goals", "Your targets")
         open("Badges", "Century Club")
-        open("Profile", "@octocoder")
+        open("Profile", "@demo")
+    }
+
+    @Test
+    fun theDemoOpensFromSignInAndLeadsBackToIt() = runComposeUiTest {
+        mainClock.autoAdvance = false
+        var state by mutableStateOf(UiState())
+        setContent {
+            OctopetTheme {
+                if (state.onboarded) MainContent(state, onRetryBadges = {}, onSignOut = { state = UiState(introSeen = true) })
+                else OnboardingScreen(state, onStartOAuth = {}, onStartDemo = { state = demoState() })
+            }
+        }
+        fun tap(label: String) {
+            mainClock.advanceTimeBy(500)
+            onNodeWithText(label).performClick()
+            mainClock.advanceTimeBy(500)
+        }
+
+        tap("Skip intro")
+        tap("Try the demo")
+        onNodeWithText("Hey, Riley").assertIsDisplayed()
+        tap("Connect GitHub")
+        onNodeWithText("Try the demo").assertIsDisplayed()
     }
 
     @Test
     fun thePetAnswersATap() = runComposeUiTest {
         mainClock.autoAdvance = false
         setContent {
-            OctopetTheme { MainContent(UiState(onboarded = true, user = MockData.user), onRetryBadges = {}, onSignOut = {}) }
+            OctopetTheme { MainContent(UiState(onboarded = true, user = DemoData.user), onRetryBadges = {}, onSignOut = {}) }
         }
 
         // AppState starts as an egg.
@@ -104,7 +127,7 @@ class MainContentTest {
         val score = CommitScore(CommitKind.FIX, lines = 40)
         val xp = XpProgress(140, listOf(ScoredCommit("abc", "fix: egg", "pet", score, score.xp, "2h")))
         setContent {
-            OctopetTheme { MainContent(UiState(onboarded = true, user = MockData.user, xp = xp), onRetryBadges = {}, onSignOut = {}) }
+            OctopetTheme { MainContent(UiState(onboarded = true, user = DemoData.user, xp = xp), onRetryBadges = {}, onSignOut = {}) }
         }
 
         // performScrollTo() rejects autoAdvance = false on Android, so drag smoothly without flinging.
@@ -133,7 +156,7 @@ class MainContentTest {
         var state by mutableStateOf(
             UiState(
                 onboarded = true,
-                user = MockData.user,
+                user = DemoData.user,
                 appState = AppState(stage = PetStage.SPROUT, petContributions = 12),
                 celebration = Celebration(3, emptyList(), hatched = true),
             ),
@@ -179,7 +202,7 @@ class MainContentTest {
         mainClock.autoAdvance = false
         val state = UiState(
             onboarded = true,
-            user = MockData.user,
+            user = DemoData.user,
             appState = AppState(stage = PetStage.SPROUT),
             celebration = Celebration(3, emptyList(), hatched = true),
         )
@@ -194,14 +217,14 @@ class MainContentTest {
     fun theCardIsSharedAsAPicture() = runComposeUiTest {
         mainClock.autoAdvance = false
         val shared = mutableListOf<ImageBitmap>()
-        val state = UiState(onboarded = true, user = MockData.user, appState = AppState(stage = PetStage.HATCHLING, petContributions = 84))
+        val state = UiState(onboarded = true, user = DemoData.user, appState = AppState(stage = PetStage.HATCHLING, petContributions = 84))
         setContent {
             OctopetTheme { MainContent(state, onRetryBadges = {}, onSignOut = {}, sharer = { shared += it }) }
         }
 
         onNodeWithText("Pet card").performClick()
         mainClock.advanceTimeBy(1000)
-        onNodeWithText("raised by @octocoder").assertIsDisplayed()
+        onNodeWithText("raised by @demo").assertIsDisplayed()
         // The test clock doesn't draw. There is no picture until the screen has really drawn a frame, so keep asking.
         waitUntil(timeoutMillis = 10_000) {
             onNodeWithText("Share").performClick()
@@ -230,7 +253,7 @@ class MainContentTest {
             CompositionLocalProvider(LocalUriHandler provides uriHandler) {
                 OctopetTheme {
                     MainContent(
-                        UiState(onboarded = true, user = MockData.user),
+                        UiState(onboarded = true, user = DemoData.user),
                         onRetryBadges = {},
                         onSignOut = { signOuts++ },
                     )
@@ -302,7 +325,7 @@ class MainContentTest {
         mainClock.autoAdvance = false
         val state = UiState(
             onboarded = true,
-            user = MockData.user,
+            user = DemoData.user,
             freshness = DataFreshness.Cached(LocalDate(2026, 12, 25), offline = false),
             activity = emptyList(),
         )
