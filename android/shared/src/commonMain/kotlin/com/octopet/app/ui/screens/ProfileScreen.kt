@@ -28,6 +28,7 @@ fun ProfileScreen(
     grid: List<List<Int>>,
     badges: BadgesState,
     user: User,
+    demo: Boolean,
     onSignOut: () -> Unit,
     onShowCard: () -> Unit,
     onReplayHatching: () -> Unit,
@@ -41,7 +42,7 @@ fun ProfileScreen(
 
     ScreenColumn {
         Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp), contentAlignment = Alignment.CenterEnd) {
-            CircleButton("⏏", "Sign out") { confirmSignOut = true }
+            if (!demo) CircleButton("⏏", "Sign out") { confirmSignOut = true }
         }
         ProfileHeader(state, user, onShowCard, onReplayHatching)
         Spacer(Modifier.height(20.dp))
@@ -54,6 +55,8 @@ fun ProfileScreen(
             Spacer(Modifier.height(12.dp))
             Heatmap(grid, gap = 1.5.dp)
         }
+        Spacer(Modifier.height(8.dp))
+        PrivacyLink(Modifier.align(Alignment.CenterHorizontally))
     }
 }
 

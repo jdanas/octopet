@@ -12,7 +12,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.test.platform.app.InstrumentationRegistry
 import com.octopet.app.data.AppState
-import com.octopet.app.data.MockData
+import com.octopet.app.data.DemoData
 import com.octopet.app.data.PetMood
 import com.octopet.app.data.PetStage
 import com.octopet.app.ui.theme.OctopetTheme
@@ -53,11 +53,11 @@ class SignOutLinkLiveTest {
             appState = AppState(
                 stage = PetStage.HATCHLING,
                 mood = PetMood.HAPPY,
-                stats = MockData.stats,
+                stats = DemoData.stats,
                 petContributions = 84,
                 variantSeed = 42L,
             ),
-            user = MockData.user,
+            user = DemoData.user,
         )
         var signOuts = 0
         setContent {
@@ -69,7 +69,7 @@ class SignOutLinkLiveTest {
         mainClock.advanceTimeBy(500)
         onNodeWithText("Profile").performClick()
         mainClock.advanceTimeBy(500)
-        onNodeWithText("@octocoder").assertIsDisplayed()
+        onNodeWithText("@demo").assertIsDisplayed()
 
         onNodeWithContentDescription("Sign out").performClick()
         mainClock.advanceTimeBy(500)
@@ -140,6 +140,6 @@ class SignOutLinkLiveTest {
         onNodeWithText("Sign out?").assertIsDisplayed()
         onNodeWithText("Cancel").performClick()
         mainClock.advanceTimeBy(500)
-        onNodeWithText("@octocoder").assertIsDisplayed()
+        onNodeWithText("@demo").assertIsDisplayed()
     }
 }

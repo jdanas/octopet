@@ -13,6 +13,7 @@ import androidx.compose.ui.unit.sp
 import com.octopet.app.ui.components.QuietButton
 import com.octopet.app.ui.components.SmallButton
 import com.octopet.app.ui.components.Spinner
+import com.octopet.app.ui.components.SpreadRow
 import com.octopet.app.ui.theme.*
 
 @Composable
@@ -35,6 +36,14 @@ internal fun ErrorScreen(
         ErrorText("Could not fetch data", message)
         SmallButton("Retry", onRetry)
         QuietButton("Sign in again", onClick = onSignInAgain)
+    }
+}
+
+@Composable
+internal fun DemoBar(onConnect: () -> Unit) {
+    SpreadRow(Modifier.background(ButterSoft).padding(start = 20.dp, end = 8.dp)) {
+        Text("Demo with sample data", color = Ink, fontSize = 13.sp)
+        QuietButton("Connect GitHub", color = Ink, onClick = onConnect)
     }
 }
 

@@ -20,7 +20,9 @@ import kotlinx.serialization.json.jsonObject
 
 const val GITHUB_CLIENT_ID = "Ov23liaP6lM1pGCnQl17"
 const val GITHUB_APP_SETTINGS_URL = "https://github.com/settings/connections/applications/$GITHUB_CLIENT_ID"
-private const val DEVICE_SCOPE = "repo read:user read:org"
+const val PRIVACY_POLICY_URL = "https://jdanas.github.io/octopet/privacy.html"
+// Counts private contributions too, but can't open private repositories or change anything.
+private const val DEVICE_SCOPE = "read:user"
 
 data class DeviceCodeResponse(
     val deviceCode: String,

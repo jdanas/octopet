@@ -1,9 +1,10 @@
 package com.octopet.app.data
 
-object MockData {
+/** Made-up contributions for trying the app without GitHub, and for tests. */
+object DemoData {
 
     val user = User(
-        username = "octocoder",
+        username = "demo",
         displayName = "Riley Chen",
         joinedAt = "Mar 2023",
     )

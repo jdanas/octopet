@@ -14,7 +14,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.test.platform.app.InstrumentationRegistry
-import com.octopet.app.data.MockData
+import com.octopet.app.data.DemoData
 import com.octopet.app.ui.screens.OnboardingScreen
 import com.octopet.app.ui.theme.OctopetTheme
 import java.util.concurrent.CountDownLatch
@@ -96,7 +96,7 @@ class RotationTest {
 
     @Test
     fun selectedTabSurvivesActivityRecreation() {
-        val state = UiState(onboarded = true, user = MockData.user)
+        val state = UiState(onboarded = true, user = DemoData.user)
         runWithRecreatedActivity(
             content = {
                 OctopetTheme { MainContent(state, onRetryBadges = {}, onSignOut = {}) }
@@ -115,7 +115,7 @@ class RotationTest {
 
     @Test
     fun thePetCardSurvivesActivityRecreation() {
-        val state = UiState(onboarded = true, user = MockData.user)
+        val state = UiState(onboarded = true, user = DemoData.user)
         runWithRecreatedActivity(
             content = {
                 OctopetTheme { MainContent(state, onRetryBadges = {}, onSignOut = {}) }
@@ -123,10 +123,10 @@ class RotationTest {
             beforeRecreate = {
                 onNodeWithText("Pet card").performClick()
                 mainClock.advanceTimeBy(1000)
-                onNodeWithText("raised by @octocoder").assertIsDisplayed()
+                onNodeWithText("raised by @demo").assertIsDisplayed()
             },
             afterRecreate = {
-                onNodeWithText("raised by @octocoder").assertExists()
+                onNodeWithText("raised by @demo").assertExists()
             },
         )
     }

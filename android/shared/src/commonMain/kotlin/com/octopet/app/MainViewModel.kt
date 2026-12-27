@@ -22,6 +22,9 @@ enum class OAuthStep { IDLE, REQUESTING, AWAITING_AUTH, FETCHING_DATA }
 
 data class UiState(
     val onboarded: Boolean        = false,
+    // Shows made-up data. Nothing in it is saved or sent.
+    val demo: Boolean             = false,
+    val introSeen: Boolean        = false,
     val isLoading: Boolean        = false,
     val error: String?            = null,
     // GitHub stopped accepting the saved sign-in, so retrying can't help.
@@ -117,6 +120,15 @@ class MainViewModel(
         }
     }
 
+    fun startDemo() {
+        loadJob?.cancel()
+        _state.value = demoState()
+    }
+
+    fun leaveDemo() {
+        _state.value = UiState(introSeen = true)
+    }
+
     fun retry() {
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
@@ -127,6 +139,7 @@ class MainViewModel(
     }
 
     fun refresh() {
+        if (_state.value.demo) return
         badgesGrid = null
         xpGrid = null
         _state.update {
@@ -157,6 +170,7 @@ class MainViewModel(
         val before = _state.value
         val username = before.user?.username ?: return
         _state.update { it.copy(goals = goals) }
+        if (before.demo) return
         viewModelScope.launch {
             store.saveGoals(username, goals)
             // Lowering a target below the current progress isn't an achievement, so it counts as seen.

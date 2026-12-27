@@ -38,14 +38,14 @@ private enum class Step(val title: String, val text: String, val button: String)
     ),
     CONNECT(
         "Connect\nGitHub",
-        "Authorize with GitHub to sync your real contributions, public and private.",
+        "Octo-pet counts your contributions, public and private. It can't open your private code or change anything.",
         "Connect with GitHub",
     ),
 }
 
 @Composable
-fun OnboardingScreen(uiState: UiState, onStartOAuth: () -> Unit) {
-    var stepIndex by rememberSaveable { mutableStateOf(0) }
+fun OnboardingScreen(uiState: UiState, onStartOAuth: () -> Unit, onStartDemo: () -> Unit = {}) {
+    var stepIndex by rememberSaveable { mutableStateOf(if (uiState.introSeen) Step.CONNECT.ordinal else 0) }
     val step = Step.entries[stepIndex]
     val scroll = rememberScrollState()
     LaunchedEffect(step) { scroll.scrollTo(0) }
@@ -58,7 +58,8 @@ fun OnboardingScreen(uiState: UiState, onStartOAuth: () -> Unit) {
                 StepBars(step)
                 Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll), horizontalAlignment = Alignment.CenterHorizontally) {
                     Spacer(Modifier.height(if (compact) 8.dp else 40.dp))
-                    StepPicture(step, compact)
+                    // The sign-in code needs the room on a small phone.
+                    StepPicture(step, compact || uiState.oauthStep == OAuthStep.AWAITING_AUTH)
                     Spacer(Modifier.height(if (compact) 8.dp else 32.dp))
                     StepText(step, compact)
                     if (step == Step.MYSTERY) {
@@ -68,6 +69,8 @@ fun OnboardingScreen(uiState: UiState, onStartOAuth: () -> Unit) {
                     if (step == Step.CONNECT) {
                         Spacer(Modifier.height(if (compact) 12.dp else 24.dp))
                         SignInStatus(uiState)
+                        Text("Not affiliated with GitHub.", color = InkMuted, fontSize = 12.sp)
+                        PrivacyLink()
                     }
                     Spacer(Modifier.height(16.dp))
                 }
@@ -80,6 +83,9 @@ fun OnboardingScreen(uiState: UiState, onStartOAuth: () -> Unit) {
                         loading = step == Step.CONNECT && uiState.oauthStep != OAuthStep.IDLE,
                         onClick = { if (step == Step.CONNECT) onStartOAuth() else stepIndex++ },
                     )
+                }
+                if (step == Step.CONNECT && uiState.oauthStep == OAuthStep.IDLE) {
+                    QuietButton("Try the demo", Modifier.fillMaxWidth().height(44.dp), onClick = onStartDemo)
                 }
                 if (step == Step.MEET) QuietButton("Skip intro", Modifier.fillMaxWidth().height(44.dp)) {
                     stepIndex = Step.CONNECT.ordinal
