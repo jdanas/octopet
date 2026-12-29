@@ -188,8 +188,8 @@ private fun CelebrationEffects(
                 ),
             )
         }
-        delay(SETTLE_MS)
         perform {
+            delay(SETTLE_MS)
             if (news.newContributions > 0) {
                 val seconds = pet.munch(news.newContributions)
                 say(Reply(if (news.newContributions == 1) "Yum! A new contribution." else "Yum! ${news.newContributions} new contributions.", 3400))
@@ -208,7 +208,10 @@ private fun CelebrationEffects(
             }
             if (news.goals.isNotEmpty()) cheer(news.goals.cheerLine())
         }
-        if (oldStage == null) onCelebrationShown()
+        if (oldStage == null) {
+            delay(SETTLE_MS)
+            onCelebrationShown()
+        }
     }
     LaunchedEffect(levelUp) {
         val level = levelUp ?: return@LaunchedEffect

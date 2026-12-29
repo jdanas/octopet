@@ -537,9 +537,7 @@ test_rc=0
 for name in home goals badges profile sign-out-dialog growth-before growth-during growth-after growth-relaunch; do
   adb pull "/sdcard/Download/${name}.png" "$out/${name}.png" || true
 done
-for name in growth-celebration.mp4 growth-long.mp4 growth-short.mp4; do
-  adb pull "/sdcard/Download/${name}" "$out/${name}" || true
-done
+adb pull "/sdcard/Download/growth-short.mp4" "$out/growth-short.mp4" || true
 ls -lh "$out"/growth-* 2>/dev/null || true
 adb logcat -d -s OctopetPerf > "$out/token-perf.log" || true
 cat "$out/token-perf.log" || true

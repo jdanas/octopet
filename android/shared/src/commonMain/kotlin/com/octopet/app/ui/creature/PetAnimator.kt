@@ -31,8 +31,8 @@ enum class PetReaction(val seconds: Float) {
     EGG_CRACK(0.9f),
     MUNCH(3.1f),
     CHEER(3.4f),
-    GROW_CHARGE(2.2f),
-    GROW_REVEAL(1.8f),
+    GROW_CHARGE(0.85f),
+    GROW_REVEAL(1.15f),
 }
 
 internal enum class Eyes { OPEN, WIDE, SMILING, CLOSED, PEEKING, DIZZY }
@@ -176,7 +176,6 @@ internal class PetAnimator(
     private var idleGazeUntil = 0f
     private var nextParticle = 0f
     private var cracks = 0
-    private var pulses = 0
     private var sincePop = Float.POSITIVE_INFINITY
 
     // A sprout is planted in the soil, so it stretches instead of leaving the ground.
@@ -218,7 +217,6 @@ internal class PetAnimator(
     fun prepareGrowth(): Float {
         wake()
         start(PetReaction.GROW_CHARGE)
-        pulses = 0
         return length
     }
 
@@ -436,37 +434,30 @@ internal class PetAnimator(
             }
             PetReaction.GROW_CHARGE -> {
                 val p = (t / PetReaction.GROW_CHARGE.seconds).coerceIn(0f, 1f)
-                if (pulses < GROW_PULSES.size && t >= GROW_PULSES[pulses]) {
-                    pulses++
-                    squash.velocity -= 2.0f + pulses * 0.4f
-                    repeat(4) {
-                        emit(
-                            ParticleKind.STAR,
-                            100f + spread(48f),
-                            120f + spread(32f),
-                            spread(75f),
-                            -70f - random.nextFloat() * 55f,
-                            4f + random.nextFloat() * 2.5f,
-                            0.85f,
-                        )
-                    }
+                if (t >= nextParticle) {
+                    nextParticle = t + 0.18f
+                    emit(
+                        ParticleKind.STAR,
+                        100f + spread(48f),
+                        120f + spread(32f),
+                        spread(70f),
+                        -75f - random.nextFloat() * 55f,
+                        4f + random.nextFloat() * 2.5f,
+                        0.75f,
+                    )
                 }
-                val pausing = t >= 1.75f
-                shakeX = if (pausing) 0f else sin(t * 46f) * (1.2f + 4.2f * p)
-                squashTo = if (pausing) -0.24f else -0.05f - 0.14f * p
-                left = if (pausing) 0.15f else 0.3f + 0.5f * p
+                shakeX = sin(t * 48f) * (1.2f + 4.4f * p)
+                squashTo = -0.06f - 0.16f * p
+                left = 0.25f + 0.55f * p
                 right = left
                 blushTo = 0.9f
-                growGlow = (p * 1.15f).coerceIn(0f, 1f)
+                growGlow = p
             }
             PetReaction.GROW_REVEAL -> {
-                if (height == 0f) {
-                    jumpAt(0, 0.05f, 1.1f)
-                    jumpAt(1, 0.78f, 0.85f)
-                }
+                if (height == 0f) jumpAt(0, 0.05f, 1.1f)
                 left = 1f; right = 1f
                 blushTo = 1f
-                growGlow = (1f - t / 0.9f).coerceIn(0f, 1f)
+                growGlow = (1f - t / 0.65f).coerceIn(0f, 1f)
             }
             null -> idle(dt)
         }
@@ -604,8 +595,8 @@ internal class PetAnimator(
     }
 
     private fun growthBurst() {
-        repeat(12) { i ->
-            val a = 2f * PI.toFloat() * i / 12f
+        repeat(10) { i ->
+            val a = 2f * PI.toFloat() * i / 10f
             emit(
                 ParticleKind.STAR,
                 100f + cos(a) * 28f,
@@ -613,10 +604,10 @@ internal class PetAnimator(
                 cos(a) * (110f + random.nextFloat() * 75f),
                 sin(a) * 100f - 110f - random.nextFloat() * 60f,
                 5f + random.nextFloat() * 3f,
-                1.0f,
+                0.9f,
             )
         }
-        repeat(20) { i ->
+        repeat(18) { i ->
             val side = if (i % 2 == 0) 1f else -1f
             emit(
                 ParticleKind.CONFETTI,
@@ -625,7 +616,7 @@ internal class PetAnimator(
                 side * (random.nextFloat() * 220f - 70f),
                 -210f - random.nextFloat() * 240f,
                 4.5f + random.nextFloat() * 2.5f,
-                1.5f + random.nextFloat() * 0.4f,
+                1.3f + random.nextFloat() * 0.4f,
                 i / 2,
             )
         }
@@ -653,7 +644,6 @@ internal class PetAnimator(
         private const val BITE_SECONDS = 0.5f
         private const val MOUTH_Y = 120f
         private val CHEER_JUMPS = listOf(0.15f, 0.8f, 1.45f, 2.1f)
-        private val GROW_PULSES = listOf(0.15f, 0.80f, 1.40f)
         private val TRICKS = listOf(PetReaction.HOP, PetReaction.FLIP, PetReaction.WAVE, PetReaction.GIGGLE, PetReaction.INK)
         private val ROOTED_TRICKS = listOf(PetReaction.HOP, PetReaction.WAVE, PetReaction.GIGGLE)
     }

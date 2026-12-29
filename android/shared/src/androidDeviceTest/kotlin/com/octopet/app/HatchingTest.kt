@@ -140,8 +140,8 @@ class HatchingTest {
             val seedStore = DataStorePetStore(context)
             seedStore.saveCredentials("octo", "octopet_test_token_growth_001")
             seedStore.savePetProfile("octo", PetProfile(signup, variantSeed = 42L))
-            // Last contribution count of SPROUT (stage 2: 10..49).
-            seedStore.saveSeen("octo", Seen(49, emptySet()))
+            // Last contribution count of SPROUT (stage 2: 10..49); weekly goal already reached at 49.
+            seedStore.saveSeen("octo", Seen(49, setOf(GoalKind.WEEK_CONTRIBUTIONS)))
         }
 
         val mockHttp = HttpClient(MockEngine { request ->
@@ -178,14 +178,14 @@ class HatchingTest {
                 )
                 capture("growth-before")
 
-                recorder = startRecording("growth-long")
-                // Play ~8.5 seconds of animation at real-time pace (~30 fps) to capture eating + 4s growth + settle.
+                recorder = startRecording("growth-short")
+                // Play ~6.6 seconds of animation at real-time pace (~30 fps) to capture eating + 2s growth + settle.
                 val frameMs = 33L
                 var capturedDuring = false
-                for (step in 1..260) {
+                for (step in 1..200) {
                     val t0 = System.nanoTime()
                     mainClock.advanceTimeBy(frameMs)
-                    if (!capturedDuring && step == 125) {
+                    if (!capturedDuring && step == 105) {
                         capture("growth-during")
                         capturedDuring = true
                     }
@@ -285,19 +285,19 @@ class HatchingTest {
         )
         // Skip SETTLE_MS (700ms) + 3-bite munch (~2260ms) so gfxinfo measures the growth change itself.
         val growthP95 = measureP95(
-            label = "growth_long",
+            label = "growth_short",
             celebration = Celebration(
                 newContributions = 3,
                 goals = emptyList(),
                 previousStage = PetStage.SPROUT,
             ),
             settleFrames = 185,
-            sampleFrames = 250,
+            sampleFrames = 150,
         )
         val ratio = growthP95 / baselineP95
         val line = String.format(
             Locale.US,
-            "gfxinfo_compare version=long baseline_p95_ms=%.1f growth_p95_ms=%.1f ratio=%.3f trunk_baseline_p95_ms=30.0",
+            "gfxinfo_compare version=short baseline_p95_ms=%.1f growth_p95_ms=%.1f ratio=%.3f trunk_baseline_p95_ms=30.0",
             baselineP95,
             growthP95,
             ratio,

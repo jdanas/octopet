@@ -232,6 +232,7 @@ class MainViewModelTest {
 
     @Test fun crossingNextStageBoundaryReportsPreviousStageOnce() = onMain {
         store.pets["octo"] = PetProfile(today(), variantSeed = 1)
+        store.goals = listOf(Goal(GoalKind.WEEK_CONTRIBUTIONS, 51))
         today = 49
         val initial = viewModel()
         assertNull(initial.until(loaded(1)).celebration)
@@ -248,7 +249,6 @@ class MainViewModelTest {
         boundary.close()
 
         // Crossing 49 -> 52 with a goal reached reports growth alongside the goal, and plays once after reopening.
-        store.goals = listOf(Goal(GoalKind.WEEK_CONTRIBUTIONS, 51))
         today = 52
         val vm = viewModel()
         assertEquals(
@@ -256,6 +256,7 @@ class MainViewModelTest {
             vm.until(loaded(3)).celebration,
         )
         vm.celebrationShown()
+        yield()
         vm.until { it.celebration == null }
         vm.close()
 
@@ -308,6 +309,7 @@ class MainViewModelTest {
             state.celebration,
         )
         vm.celebrationShown()
+        yield()
         vm.close()
 
         val reopened = viewModel()

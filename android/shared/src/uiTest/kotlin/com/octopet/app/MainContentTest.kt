@@ -475,6 +475,8 @@ class MainContentTest {
             }
             assertTrue(sawEating, "expected pet to eat while still showing sprout")
             assertTrue(revealed, "expected pet to reveal Stage 3 · hatchling after growing")
+            // Let the speech bubble fade-in settle.
+            mainClock.advanceTimeBy(300)
             onNodeWithText("Stage 2 · sprout").assertDoesNotExist()
             onNodeWithText("Stage 3 · hatchling").assertIsDisplayed()
             onNodeWithText("52 / 200").assertIsDisplayed()
