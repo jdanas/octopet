@@ -178,14 +178,14 @@ class HatchingTest {
                 )
                 capture("growth-before")
 
-                recorder = startRecording("growth-celebration")
-                // Play ~7.5 seconds of animation at real-time pace (~30 fps) for the video recording.
+                recorder = startRecording("growth-long")
+                // Play ~8.5 seconds of animation at real-time pace (~30 fps) to capture eating + 4s growth + settle.
                 val frameMs = 33L
                 var capturedDuring = false
-                for (step in 1..225) {
+                for (step in 1..260) {
                     val t0 = System.nanoTime()
                     mainClock.advanceTimeBy(frameMs)
-                    if (!capturedDuring && step == 90) {
+                    if (!capturedDuring && step == 125) {
                         capture("growth-during")
                         capturedDuring = true
                     }
@@ -234,43 +234,79 @@ class HatchingTest {
     }
 
     @Test
-    fun eatingAndCheeringBaselineFrameTimeProbe() {
+    fun growthAnimationFrameTimeComparesWithinBudget() {
         val pkg = context.packageName
-        runComposeUiTest {
-            mainClock.autoAdvance = false
-            val state = UiState(
-                onboarded = true,
-                user = DemoData.user,
-                appState = AppState(
-                    stage = PetStage.HATCHLING,
-                    mood = PetMood.HAPPY,
-                    stats = DemoData.stats,
-                    petContributions = 52,
-                    variantSeed = 42L,
-                ),
-                celebration = Celebration(
-                    newContributions = 3,
-                    goals = listOf(Goal(GoalKind.WEEK_CONTRIBUTIONS, 5)),
-                ),
-            )
-            setContent {
-                OctopetTheme { MainContent(state, onRetryBadges = {}, onSignOut = {}) }
+        fun measureP95(label: String, celebration: Celebration, settleFrames: Int, sampleFrames: Int): Double {
+            var p95 = 0.0
+            runComposeUiTest {
+                mainClock.autoAdvance = false
+                val state = UiState(
+                    onboarded = true,
+                    user = DemoData.user,
+                    appState = AppState(
+                        stage = PetStage.HATCHLING,
+                        mood = PetMood.HAPPY,
+                        stats = DemoData.stats,
+                        petContributions = 52,
+                        variantSeed = 42L,
+                    ),
+                    celebration = celebration,
+                )
+                setContent {
+                    OctopetTheme { MainContent(state, onRetryBadges = {}, onSignOut = {}) }
+                }
+                repeat(settleFrames) {
+                    mainClock.advanceTimeBy(16)
+                    Thread.sleep(16)
+                }
+                shell("dumpsys gfxinfo $pkg reset")
+                repeat(sampleFrames) {
+                    val t0 = System.nanoTime()
+                    mainClock.advanceTimeBy(16)
+                    val spent = (System.nanoTime() - t0) / 1_000_000L
+                    if (spent < 16) Thread.sleep(16 - spent)
+                }
+                val (frames, measured) = recordGfxInfo(label, pkg)
+                assertTrue(frames >= 20, "expected >= 20 rendered frames in gfxinfo $label, got $frames")
+                assertTrue(measured > 0.0, "expected positive 95th percentile frame time in gfxinfo $label, got $measured")
+                p95 = measured
             }
-            // Settle past initial composition and SETTLE_MS so gfxinfo measures eating + cheering frames.
-            repeat(50) {
-                mainClock.advanceTimeBy(16)
-                Thread.sleep(16)
-            }
-            shell("dumpsys gfxinfo $pkg reset")
-            repeat(240) {
-                val t0 = System.nanoTime()
-                mainClock.advanceTimeBy(16)
-                val spent = (System.nanoTime() - t0) / 1_000_000L
-                if (spent < 16) Thread.sleep(16 - spent)
-            }
-            val (frames, p95) = recordGfxInfo("baseline", pkg)
-            assertTrue(frames >= 20, "expected >= 20 rendered frames in gfxinfo baseline, got $frames")
-            assertTrue(p95 > 0.0, "expected positive 95th percentile frame time in gfxinfo baseline, got $p95")
+            return p95
         }
+
+        val baselineP95 = measureP95(
+            label = "baseline",
+            celebration = Celebration(
+                newContributions = 3,
+                goals = listOf(Goal(GoalKind.WEEK_CONTRIBUTIONS, 5)),
+            ),
+            settleFrames = 50,
+            sampleFrames = 240,
+        )
+        // Skip SETTLE_MS (700ms) + 3-bite munch (~2260ms) so gfxinfo measures the growth change itself.
+        val growthP95 = measureP95(
+            label = "growth_long",
+            celebration = Celebration(
+                newContributions = 3,
+                goals = emptyList(),
+                previousStage = PetStage.SPROUT,
+            ),
+            settleFrames = 185,
+            sampleFrames = 250,
+        )
+        val ratio = growthP95 / baselineP95
+        val line = String.format(
+            Locale.US,
+            "gfxinfo_compare version=long baseline_p95_ms=%.1f growth_p95_ms=%.1f ratio=%.3f trunk_baseline_p95_ms=30.0",
+            baselineP95,
+            growthP95,
+            ratio,
+        )
+        Log.i("OctopetPerf", line)
+        println("OctopetPerf: $line")
+        assertTrue(
+            growthP95 <= baselineP95 * 1.25,
+            "Growth P95 (${growthP95}ms) exceeded 1.25x eating+cheering baseline (${baselineP95}ms, ratio=$ratio)",
+        )
     }
 }

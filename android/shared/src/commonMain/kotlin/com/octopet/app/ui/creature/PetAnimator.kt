@@ -31,6 +31,8 @@ enum class PetReaction(val seconds: Float) {
     EGG_CRACK(0.9f),
     MUNCH(3.1f),
     CHEER(3.4f),
+    GROW_CHARGE(2.2f),
+    GROW_REVEAL(1.8f),
 }
 
 internal enum class Eyes { OPEN, WIDE, SMILING, CLOSED, PEEKING, DIZZY }
@@ -104,17 +106,20 @@ internal class PetAnimator(
     /** How far the egg has cracked open, from 0 to 1. */
     var crack = 0f
         private set
-    /** Below 1 only while the pet pops out of its egg. */
+    /** Below 1 only while the pet pops out of its egg or into a new stage. */
     var scale = 1f
+        private set
+    /** Warm aura intensity behind the pet while growing, from 0 to 1. */
+    var growGlow = 0f
         private set
 
     val asleep get() = mood == PetMood.SLEEPING && awakeUntil <= time
     val eyes: Eyes
         get() = when (reaction) {
             PetReaction.HOP, PetReaction.FLIP, PetReaction.WAVE, PetReaction.GIGGLE, PetReaction.PETTED,
-            PetReaction.CHEER -> Eyes.SMILING
+            PetReaction.CHEER, PetReaction.GROW_REVEAL -> Eyes.SMILING
             PetReaction.MUNCH -> if (elapsed > lastBiteAt) Eyes.SMILING else Eyes.WIDE
-            PetReaction.INK, PetReaction.WAKE -> Eyes.WIDE
+            PetReaction.INK, PetReaction.WAKE, PetReaction.GROW_CHARGE -> Eyes.WIDE
             PetReaction.DIZZY -> Eyes.DIZZY
             PetReaction.PEEK -> Eyes.PEEKING
             else -> when {
@@ -125,14 +130,15 @@ internal class PetAnimator(
         }
     val mouth: Mouth
         get() = when (reaction) {
-            PetReaction.HOP, PetReaction.FLIP, PetReaction.WAVE, PetReaction.GIGGLE, PetReaction.CHEER -> Mouth.LAUGH
+            PetReaction.HOP, PetReaction.FLIP, PetReaction.WAVE, PetReaction.GIGGLE, PetReaction.CHEER,
+            PetReaction.GROW_REVEAL -> Mouth.LAUGH
             PetReaction.MUNCH -> when {
                 elapsed > lastBiteAt + 0.45f -> Mouth.SMILE
                 elapsed > lastBiteAt + 0.08f || elapsed > BITE_SECONDS && (elapsed - BITE_SECONDS).mod(BITE_EVERY) in 0.05f..0.13f -> Mouth.FLAT
                 else -> Mouth.LAUGH
             }
             PetReaction.PETTED -> Mouth.SMILE
-            PetReaction.INK, PetReaction.WAKE, PetReaction.DIZZY -> Mouth.ROUND
+            PetReaction.INK, PetReaction.WAKE, PetReaction.DIZZY, PetReaction.GROW_CHARGE -> Mouth.ROUND
             else -> when {
                 asleep -> Mouth.ASLEEP
                 mood == PetMood.HAPPY -> Mouth.SMILE
@@ -170,7 +176,8 @@ internal class PetAnimator(
     private var idleGazeUntil = 0f
     private var nextParticle = 0f
     private var cracks = 0
-    private var sinceHatching = Float.POSITIVE_INFINITY
+    private var pulses = 0
+    private var sincePop = Float.POSITIVE_INFINITY
 
     // A sprout is planted in the soil, so it stretches instead of leaving the ground.
     private val rooted get() = stage == PetStage.SPROUT
@@ -194,7 +201,7 @@ internal class PetAnimator(
         stage = into
         cracks = 0
         crack = 0f
-        sinceHatching = 0f
+        sincePop = 0f
         scale = 0f
         cheer()
         repeat(SHELL_PIECES) { i ->
@@ -205,6 +212,26 @@ internal class PetAnimator(
                 9f + random.nextFloat() * 8f, 1.3f, i,
             )
         }
+    }
+
+    /** Builds up anticipation on the old stage before growing. Returns how many seconds that takes. */
+    fun prepareGrowth(): Float {
+        wake()
+        start(PetReaction.GROW_CHARGE)
+        pulses = 0
+        return length
+    }
+
+    /** Pops the pet into [into] with stars and confetti. Returns how many seconds the reveal lasts. */
+    fun finishGrowth(into: PetStage): Float {
+        wake()
+        stage = into
+        sincePop = 0f
+        scale = 0f
+        growGlow = 1f
+        start(PetReaction.GROW_REVEAL)
+        growthBurst()
+        return length
     }
 
     /** Eats a bite for each new contribution, up to a handful. Returns how many seconds that takes. */
@@ -407,15 +434,53 @@ internal class PetAnimator(
                 left = 1f; right = 1f
                 blushTo = 1f
             }
+            PetReaction.GROW_CHARGE -> {
+                val p = (t / PetReaction.GROW_CHARGE.seconds).coerceIn(0f, 1f)
+                if (pulses < GROW_PULSES.size && t >= GROW_PULSES[pulses]) {
+                    pulses++
+                    squash.velocity -= 2.0f + pulses * 0.4f
+                    repeat(4) {
+                        emit(
+                            ParticleKind.STAR,
+                            100f + spread(48f),
+                            120f + spread(32f),
+                            spread(75f),
+                            -70f - random.nextFloat() * 55f,
+                            4f + random.nextFloat() * 2.5f,
+                            0.85f,
+                        )
+                    }
+                }
+                val pausing = t >= 1.75f
+                shakeX = if (pausing) 0f else sin(t * 46f) * (1.2f + 4.2f * p)
+                squashTo = if (pausing) -0.24f else -0.05f - 0.14f * p
+                left = if (pausing) 0.15f else 0.3f + 0.5f * p
+                right = left
+                blushTo = 0.9f
+                growGlow = (p * 1.15f).coerceIn(0f, 1f)
+            }
+            PetReaction.GROW_REVEAL -> {
+                if (height == 0f) {
+                    jumpAt(0, 0.05f, 1.1f)
+                    jumpAt(1, 0.78f, 0.85f)
+                }
+                left = 1f; right = 1f
+                blushTo = 1f
+                growGlow = (1f - t / 0.9f).coerceIn(0f, 1f)
+            }
             null -> idle(dt)
+        }
+
+        if (reaction != PetReaction.GROW_CHARGE && reaction != PetReaction.GROW_REVEAL) {
+            growGlow = (growGlow - dt * 3f).coerceAtLeast(0f)
         }
 
         fall(dt)
         turnStep(dt)
         blinkStep(dt)
         crack = minOf(crack + dt * 1.6f, cracks / CRACKS_TO_HATCH.toFloat())
-        sinceHatching += dt
-        scale = popOut(sinceHatching / POP_SECONDS)
+        sincePop += dt
+        scale = popOut(sincePop / POP_SECONDS)
 
         squash.step(squashTo, dt)
         lean.step(leanTo, dt)
@@ -538,6 +603,34 @@ internal class PetAnimator(
         )
     }
 
+    private fun growthBurst() {
+        repeat(12) { i ->
+            val a = 2f * PI.toFloat() * i / 12f
+            emit(
+                ParticleKind.STAR,
+                100f + cos(a) * 28f,
+                112f + sin(a) * 28f,
+                cos(a) * (110f + random.nextFloat() * 75f),
+                sin(a) * 100f - 110f - random.nextFloat() * 60f,
+                5f + random.nextFloat() * 3f,
+                1.0f,
+            )
+        }
+        repeat(20) { i ->
+            val side = if (i % 2 == 0) 1f else -1f
+            emit(
+                ParticleKind.CONFETTI,
+                100f - side * 55f,
+                135f,
+                side * (random.nextFloat() * 220f - 70f),
+                -210f - random.nextFloat() * 240f,
+                4.5f + random.nextFloat() * 2.5f,
+                1.5f + random.nextFloat() * 0.4f,
+                i / 2,
+            )
+        }
+    }
+
     private fun emit(kind: ParticleKind, x: Float, y: Float, vx: Float, vy: Float, size: Float, seconds: Float, tint: Int = 0) {
         if (particles.size < MAX_PARTICLES) particles += Particle(kind, x, y, vx, vy, size, seconds, tint)
     }
@@ -560,6 +653,7 @@ internal class PetAnimator(
         private const val BITE_SECONDS = 0.5f
         private const val MOUTH_Y = 120f
         private val CHEER_JUMPS = listOf(0.15f, 0.8f, 1.45f, 2.1f)
+        private val GROW_PULSES = listOf(0.15f, 0.80f, 1.40f)
         private val TRICKS = listOf(PetReaction.HOP, PetReaction.FLIP, PetReaction.WAVE, PetReaction.GIGGLE, PetReaction.INK)
         private val ROOTED_TRICKS = listOf(PetReaction.HOP, PetReaction.WAVE, PetReaction.GIGGLE)
     }

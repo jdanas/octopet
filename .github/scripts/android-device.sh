@@ -537,7 +537,7 @@ test_rc=0
 for name in home goals badges profile sign-out-dialog growth-before growth-during growth-after growth-relaunch; do
   adb pull "/sdcard/Download/${name}.png" "$out/${name}.png" || true
 done
-for name in growth-celebration.mp4; do
+for name in growth-celebration.mp4 growth-long.mp4 growth-short.mp4; do
   adb pull "/sdcard/Download/${name}" "$out/${name}" || true
 done
 ls -lh "$out"/growth-* 2>/dev/null || true
