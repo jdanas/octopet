@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -37,6 +38,7 @@ import com.octopet.app.data.CommitKind
 import com.octopet.app.data.CommitScore
 import com.octopet.app.data.DataFreshness
 import com.octopet.app.data.Goal
+import com.octopet.app.data.GoalKind
 import com.octopet.app.data.DemoData
 import com.octopet.app.data.PetProfile
 import com.octopet.app.data.PetStage
@@ -45,8 +47,10 @@ import com.octopet.app.data.ScoredCommit
 import com.octopet.app.data.Seen
 import com.octopet.app.data.Snapshot
 import com.octopet.app.data.Stats
+import com.octopet.app.data.XpGain
 import com.octopet.app.data.XpLedger
 import com.octopet.app.data.XpProgress
+import com.octopet.app.data.today
 import com.octopet.app.ui.creature.PetAnimator
 import com.octopet.app.ui.screens.OnboardingScreen
 import com.octopet.app.ui.screens.HatchScreen
@@ -54,6 +58,9 @@ import com.octopet.app.ui.screens.PICTURE_WIDTH
 import com.octopet.app.ui.theme.OctopetTheme
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
+import io.ktor.client.engine.mock.toByteArray
+import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.job
 import kotlinx.datetime.LocalDate
 import kotlin.test.Test
@@ -398,5 +405,160 @@ class MainContentTest {
         } finally {
             vm.viewModelScope.coroutineContext.job.cancel()
         }
+    }
+
+    @Test
+    fun growingShowsOldStageWhileEatingThenNewStageAndDoesNotRepeat() = runComposeUiTest {
+        mainClock.autoAdvance = false
+        val signup = today()
+        val growthStore = object : PetStore {
+            var savedSeen: Seen? = Seen(49, emptySet())
+            var savedSnap: Snapshot? = null
+            override suspend fun token() = "octopet_test_token_growth_ui"
+            override suspend fun petProfile(username: String) = PetProfile(signup, variantSeed = 42L)
+            override suspend fun saveCredentials(username: String, token: String) {}
+            override suspend fun saveAccount(accountId: Long, username: String) {}
+            override suspend fun savePetProfile(username: String, profile: PetProfile) {}
+            override suspend fun goals(username: String) = null
+            override suspend fun saveGoals(username: String, goals: List<Goal>) {}
+            override suspend fun xpLedger(username: String) = null
+            override suspend fun saveXpLedger(username: String, ledger: XpLedger) {}
+            override suspend fun seen(username: String) = savedSeen
+            override suspend fun saveSeen(username: String, seen: Seen) { savedSeen = seen }
+            override suspend fun snapshot() = savedSnap
+            override suspend fun saveSnapshot(snapshot: Snapshot) { savedSnap = snapshot }
+            override suspend fun signOut() {}
+        }
+        val mockHttp = HttpClient(MockEngine { request ->
+            val body = request.body.toByteArray().decodeToString()
+            if ("thisMonth" !in body) return@MockEngine respond("", HttpStatusCode.NotFound)
+            respond(
+                """
+                {"data":{"viewer":{"name":"Riley Chen","login":"octo","createdAt":"2023-03-09T10:00:00Z","contributionsCollection":{
+                  "totalCommitContributions":52,"totalPullRequestContributions":0,"totalIssueContributions":0,
+                  "contributionCalendar":{"totalContributions":52,"weeks":[{"contributionDays":[{"date":"$signup","contributionCount":52}]}]}},
+                  "thisMonth":{"totalPullRequestContributions":0,"totalIssueContributions":0,"totalPullRequestReviewContributions":0}}}}
+                """.trimIndent(),
+            )
+        })
+
+        var activeVm by mutableStateOf(MainViewModel(growthStore, mockHttp, currentDate = { signup }))
+        var reopenedVm: MainViewModel? = null
+        try {
+            setContent {
+                OctopetTheme { key(activeVm) { OctopetApp(activeVm) } }
+            }
+            waitUntil(timeoutMillis = 10_000) {
+                mainClock.advanceTimeBy(50)
+                onAllNodesWithText("Hey, Riley").fetchSemanticsNodes().isNotEmpty()
+            }
+
+            // Old stage, badge, and progress bar stay on screen while the pet eats.
+            onNodeWithText("Stage 2 · sprout").assertIsDisplayed()
+            onNodeWithText("49 / 50").assertIsDisplayed()
+            onNodeWithText("→ hatchling").assertIsDisplayed()
+            onNodeWithText("Stage 3 · hatchling").assertDoesNotExist()
+
+            // Advance past settle (700ms) into eating, then through growth reveal.
+            var sawEating = false
+            var revealed = false
+            repeat(200) {
+                mainClock.advanceTimeBy(50)
+                if (!sawEating && onAllNodesWithText("Yum! 3 new contributions.", substring = true).fetchSemanticsNodes().isNotEmpty()) {
+                    sawEating = true
+                    onNodeWithText("Stage 2 · sprout").assertIsDisplayed()
+                }
+                if (onAllNodesWithText("Stage 3 · hatchling").fetchSemanticsNodes().isNotEmpty()) {
+                    revealed = true
+                    return@repeat
+                }
+            }
+            assertTrue(sawEating, "expected pet to eat while still showing sprout")
+            assertTrue(revealed, "expected pet to reveal Stage 3 · hatchling after growing")
+            onNodeWithText("Stage 2 · sprout").assertDoesNotExist()
+            onNodeWithText("Stage 3 · hatchling").assertIsDisplayed()
+            onNodeWithText("52 / 200").assertIsDisplayed()
+            onNodeWithText("→ fledgling").assertIsDisplayed()
+            onNodeWithText("I grew into a hatchling!", substring = true).assertIsDisplayed()
+
+            // Wait for saveSeen to persist, then reopen and confirm no repeat.
+            waitUntil(timeoutMillis = 5_000) {
+                mainClock.advanceTimeBy(50)
+                growthStore.savedSeen?.petContributions == 52
+            }
+            activeVm.viewModelScope.coroutineContext.job.cancel()
+            reopenedVm = MainViewModel(growthStore, mockHttp, currentDate = { signup })
+            activeVm = reopenedVm!!
+
+            waitUntil(timeoutMillis = 10_000) {
+                mainClock.advanceTimeBy(50)
+                onAllNodesWithText("Stage 3 · hatchling").fetchSemanticsNodes().isNotEmpty()
+            }
+            repeat(60) {
+                mainClock.advanceTimeBy(100)
+                onNodeWithText("Stage 2 · sprout").assertDoesNotExist()
+                onNodeWithText("I grew into a hatchling!", substring = true).assertDoesNotExist()
+            }
+            onNodeWithText("Stage 3 · hatchling").assertIsDisplayed()
+            onNodeWithText("52 / 200").assertIsDisplayed()
+        } finally {
+            activeVm.viewModelScope.coroutineContext.job.cancel()
+            reopenedVm?.viewModelScope?.coroutineContext?.job?.cancel()
+        }
+    }
+
+    @Test
+    fun goalsAndLevelUpWaitForGrowthCelebration() = runComposeUiTest {
+        mainClock.autoAdvance = false
+        var state by mutableStateOf(
+            UiState(
+                onboarded = true,
+                user = DemoData.user,
+                appState = AppState(stage = PetStage.HATCHLING, petContributions = 52),
+                celebration = Celebration(
+                    newContributions = 3,
+                    goals = listOf(Goal(GoalKind.WEEK_CONTRIBUTIONS, 10)),
+                    previousStage = PetStage.SPROUT,
+                ),
+                xpGain = XpGain(xp = 90, commits = 3, newLevel = 3),
+            ),
+        )
+        setContent {
+            OctopetTheme {
+                MainContent(
+                    state,
+                    onRetryBadges = {},
+                    onSignOut = {},
+                    onCelebrationShown = { state = state.copy(celebration = null) },
+                )
+            }
+        }
+
+        onNodeWithText("Stage 2 · sprout").assertIsDisplayed()
+        onNodeWithText("Stage 3 · hatchling").assertDoesNotExist()
+
+        var sawGrowth = false
+        var sawGoal = false
+        var sawLevel = false
+        repeat(450) {
+            mainClock.advanceTimeBy(50)
+            if (!sawGrowth && onAllNodesWithText("I grew into a hatchling!", substring = true).fetchSemanticsNodes().isNotEmpty()) {
+                sawGrowth = true
+                onNodeWithText("Stage 3 · hatchling").assertIsDisplayed()
+                onNodeWithText("Goal reached!", substring = true).assertDoesNotExist()
+                onNodeWithText("Level 3!", substring = true).assertDoesNotExist()
+            }
+            if (sawGrowth && !sawGoal && onAllNodesWithText("Goal reached!", substring = true).fetchSemanticsNodes().isNotEmpty()) {
+                sawGoal = true
+                onNodeWithText("Level 3!", substring = true).assertDoesNotExist()
+            }
+            if (sawGoal && onAllNodesWithText("Level 3!", substring = true).fetchSemanticsNodes().isNotEmpty()) {
+                sawLevel = true
+                return@repeat
+            }
+        }
+        assertTrue(sawGrowth, "expected growth line after eating")
+        assertTrue(sawGoal, "expected goal cheer after growth")
+        assertTrue(sawLevel, "expected level-up cheer after goal")
     }
 }

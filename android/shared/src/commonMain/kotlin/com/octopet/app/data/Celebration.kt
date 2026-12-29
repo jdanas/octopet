@@ -8,6 +8,8 @@ data class Celebration(
     val goals: List<Goal>,
     /** The egg opened, which gets a screen of its own before anything else. */
     val hatched: Boolean = false,
+    /** The stage the pet grew out of (sprout onward), so Home shows it while eating before the change. */
+    val previousStage: PetStage? = null,
 )
 
 fun reachedGoals(goals: List<Goal>, stats: Stats): List<Goal> = goals.filter { it.kind.progress(stats) >= it.target }
