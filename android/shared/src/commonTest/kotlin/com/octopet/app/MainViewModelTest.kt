@@ -231,6 +231,7 @@ class MainViewModelTest {
     }
 
     @Test fun crossingNextStageBoundaryReportsPreviousStageOnce() = onMain {
+        store.pets["octo"] = PetProfile(today(), variantSeed = 1)
         today = 49
         val initial = viewModel()
         assertNull(initial.until(loaded(1)).celebration)
@@ -265,6 +266,7 @@ class MainViewModelTest {
     }
 
     @Test fun noStageChangeReportsNoPreviousStage() = onMain {
+        store.pets["octo"] = PetProfile(today(), variantSeed = 1)
         today = 50
         val vm = viewModel()
         vm.until(loaded(1))
@@ -291,6 +293,7 @@ class MainViewModelTest {
     }
 
     @Test fun passingSeveralStagesAtOnceGoesStraightToNewest() = onMain {
+        store.pets["octo"] = PetProfile(today(), variantSeed = 1)
         today = 49
         val initial = viewModel()
         initial.until(loaded(1))

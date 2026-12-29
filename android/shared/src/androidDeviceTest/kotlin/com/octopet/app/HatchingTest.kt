@@ -99,7 +99,7 @@ class HatchingTest {
     }
 
     private fun stopRecording(thread: Thread) {
-        shell("sh -c 'kill -INT $(pidof screenrecord) 2>/dev/null || pkill -INT screenrecord 2>/dev/null || true'")
+        shell("pkill -INT screenrecord")
         thread.join(8_000)
         Thread.sleep(400)
     }
@@ -108,7 +108,7 @@ class HatchingTest {
         regex.find(raw)?.groupValues?.get(1)?.toDoubleOrNull()
 
     private fun recordGfxInfo(label: String, pkg: String): Pair<Int, Double> {
-        val raw = shell("sh -c 'dumpsys gfxinfo $pkg > /sdcard/Download/gfxinfo-$label.txt && cat /sdcard/Download/gfxinfo-$label.txt'")
+        val raw = shell("dumpsys gfxinfo $pkg")
         val totalFrames = parseGfxMetric(raw, Regex("""Total frames rendered:\s*(\d+)"""))?.toInt() ?: 0
         val p50 = parseGfxMetric(raw, Regex("""50th percentile:\s*(\d+(?:\.\d+)?)ms""")) ?: 0.0
         val p90 = parseGfxMetric(raw, Regex("""90th percentile:\s*(\d+(?:\.\d+)?)ms""")) ?: 0.0
@@ -116,8 +116,9 @@ class HatchingTest {
         val p99 = parseGfxMetric(raw, Regex("""99th percentile:\s*(\d+(?:\.\d+)?)ms""")) ?: 0.0
         val line = String.format(
             Locale.US,
-            "gfxinfo_%s total_frames=%d p50_ms=%.1f p90_ms=%.1f p95_ms=%.1f p99_ms=%.1f",
+            "gfxinfo_%s pkg=%s total_frames=%d p50_ms=%.1f p90_ms=%.1f p95_ms=%.1f p99_ms=%.1f",
             label,
+            pkg,
             totalFrames,
             p50,
             p90,
@@ -126,6 +127,9 @@ class HatchingTest {
         )
         Log.i("OctopetPerf", line)
         println("OctopetPerf: $line")
+        if (totalFrames == 0) {
+            Log.i("OctopetPerf", "gfxinfo_raw_head=${raw.lines().take(25).joinToString(" | ")}")
+        }
         return totalFrames to p95
     }
 
