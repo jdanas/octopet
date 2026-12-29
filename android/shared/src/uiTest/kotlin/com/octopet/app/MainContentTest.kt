@@ -462,7 +462,7 @@ class MainContentTest {
             // Advance past settle (700ms) into eating, then through growth reveal.
             var sawEating = false
             var revealed = false
-            repeat(200) {
+            for (step in 1..200) {
                 mainClock.advanceTimeBy(50)
                 if (!sawEating && onAllNodesWithText("Yum! 3 new contributions.", substring = true).fetchSemanticsNodes().isNotEmpty()) {
                     sawEating = true
@@ -470,7 +470,7 @@ class MainContentTest {
                 }
                 if (onAllNodesWithText("Stage 3 · hatchling").fetchSemanticsNodes().isNotEmpty()) {
                     revealed = true
-                    return@repeat
+                    break
                 }
             }
             assertTrue(sawEating, "expected pet to eat while still showing sprout")
@@ -489,8 +489,9 @@ class MainContentTest {
                 growthStore.savedSeen?.petContributions == 52
             }
             activeVm.viewModelScope.coroutineContext.job.cancel()
-            reopenedVm = MainViewModel(growthStore, mockHttp, currentDate = { signup })
-            activeVm = reopenedVm!!
+            val second = MainViewModel(growthStore, mockHttp, currentDate = { signup })
+            reopenedVm = second
+            activeVm = second
 
             waitUntil(timeoutMillis = 10_000) {
                 mainClock.advanceTimeBy(50)
@@ -542,7 +543,7 @@ class MainContentTest {
         var sawGrowth = false
         var sawGoal = false
         var sawLevel = false
-        repeat(450) {
+        for (step in 1..450) {
             mainClock.advanceTimeBy(50)
             if (!sawGrowth && onAllNodesWithText("I grew into a hatchling!", substring = true).fetchSemanticsNodes().isNotEmpty()) {
                 sawGrowth = true
@@ -556,7 +557,7 @@ class MainContentTest {
             }
             if (sawGoal && onAllNodesWithText("Level 3!", substring = true).fetchSemanticsNodes().isNotEmpty()) {
                 sawLevel = true
-                return@repeat
+                break
             }
         }
         assertTrue(sawGrowth, "expected growth line after eating")
