@@ -106,6 +106,43 @@ class PetAnimatorTest {
         assertTrue(pet.particles.isEmpty())
     }
 
+    @Test
+    fun growingChargesThenRevealsNewStageAndSettles() {
+        val transitions = listOf(
+            PetStage.SPROUT to PetStage.HATCHLING,
+            PetStage.HATCHLING to PetStage.FLEDGLING,
+            PetStage.FLEDGLING to PetStage.ELDER,
+            PetStage.SPROUT to PetStage.ELDER,
+        )
+        for ((from, into) in transitions) {
+            val pet = pet(from, PetMood.SLEEPING)
+            val chargeSeconds = pet.prepareGrowth()
+            assertFalse(pet.asleep)
+            assertEquals(PetReaction.GROW_CHARGE, pet.reaction)
+            assertTrue(chargeSeconds > 0f)
+            pet.run(chargeSeconds * 0.9f) {
+                assertEquals(0f, pet.height, "$from should stay grounded while charging")
+                assertTrue(abs(pet.squash.value) < 0.45f)
+            }
+            assertTrue(pet.growGlow > 0.5f, "expected warm aura during charge")
+
+            val revealSeconds = pet.finishGrowth(into)
+            assertEquals(into, pet.stage)
+            assertEquals(0f, pet.scale)
+            assertEquals(PetReaction.GROW_REVEAL, pet.reaction)
+            assertTrue(revealSeconds > 0f)
+            assertTrue(pet.particles.isNotEmpty(), "expected celebratory particles on reveal")
+
+            pet.run(1f)
+            assertEquals(1f, pet.scale)
+            pet.run(revealSeconds + 2.5f)
+            assertNull(pet.reaction)
+            assertEquals(0f, pet.growGlow)
+            assertEquals(0f, pet.height)
+            assertTrue(pet.particles.isEmpty(), "all growth particles should clear")
+        }
+    }
+
     /** Taps at random moments, on every stage and mood, never leave the pet in the air, stretched or off balance. */
     @Test
     fun alwaysSettlesAfterBeingPlayedWith() {

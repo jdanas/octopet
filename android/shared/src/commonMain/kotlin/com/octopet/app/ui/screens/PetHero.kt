@@ -42,6 +42,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 private const val CHEER_MS = 5000L
+private const val GROW_SPEECH_MS = 3800L
 private const val SETTLE_MS = 700L
 
 private val HeroShape = RoundedCornerShape(28.dp)
@@ -49,6 +50,8 @@ private val HeroGlow = Brush.verticalGradient(listOf(MossSoft, Paper))
 
 /** Not a data class, so that saying the same thing twice restarts the timer. */
 private class Reply(val text: String, val millis: Long = 2800)
+
+private data class HeldStage(val stage: PetStage, val contributions: Int)
 
 @Composable
 internal fun PetHero(
@@ -60,13 +63,40 @@ internal fun PetHero(
     onCelebrationShown: () -> Unit,
     onShowCard: () -> Unit,
 ) {
-    val pet = remember { PetAnimator(state.stage, state.mood) }
+    var held by remember { mutableStateOf<HeldStage?>(null) }
+    var revealed by remember { mutableStateOf<Celebration?>(null) }
+    val pendingGrowth = celebration?.takeIf { !it.hatched && it.previousStage != null && it != revealed }
+    val activeHold = held ?: pendingGrowth?.let { news ->
+        val oldStage = news.previousStage!!
+        HeldStage(
+            stage = oldStage,
+            contributions = (state.petContributions - news.newContributions).coerceAtLeast(oldStage.minContribs),
+        )
+    }
+    val displayedStage = activeHold?.stage ?: state.stage
+    val displayedContributions = activeHold?.contributions ?: state.petContributions
+
+    val pet = remember { PetAnimator(displayedStage, state.mood) }
     var reply by remember { mutableStateOf<Reply?>(null) }
     LaunchedEffect(reply) {
         delay(reply?.millis ?: return@LaunchedEffect)
         reply = null
     }
-    CelebrationEffects(pet, scroll, celebration, levelUp, onCelebrationShown) { reply = it }
+    CelebrationEffects(
+        pet = pet,
+        stage = state.stage,
+        petContributions = state.petContributions,
+        scroll = scroll,
+        celebration = celebration,
+        levelUp = levelUp,
+        onCelebrationShown = onCelebrationShown,
+        onHoldStage = { held = it },
+        onRevealGrowth = { news ->
+            revealed = news
+            held = null
+        },
+        say = { reply = it },
+    )
 
     Column(
         Modifier
@@ -77,7 +107,7 @@ internal fun PetHero(
             .padding(20.dp),
     ) {
         SpreadRow {
-            StageBadge(state.stage)
+            StageBadge(displayedStage)
             Text(
                 "Pet card",
                 modifier = Modifier
@@ -91,7 +121,7 @@ internal fun PetHero(
         }
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             OctoPet(
-                stage = state.stage,
+                stage = displayedStage,
                 mood = state.mood,
                 size = 180.dp,
                 variantSeed = state.variantSeed,
@@ -101,14 +131,14 @@ internal fun PetHero(
             )
         }
         SpeechBubble(usual = state.mood.line, message = reply?.text ?: state.mood.line)
-        state.stage.next?.let { next ->
+        displayedStage.next?.let { next ->
             Spacer(Modifier.height(16.dp))
             SpreadRow {
-                MonoText("${state.petContributions} / ${next.minContribs}", 12.sp)
+                MonoText("$displayedContributions / ${next.minContribs}", 12.sp)
                 MonoText("→ ${next.label}", 12.sp)
             }
             Spacer(Modifier.height(6.dp))
-            OctoProgressBar(state.stage.progressTo(next, state.petContributions))
+            OctoProgressBar(displayedStage.progressTo(next, displayedContributions))
         }
     }
 }
@@ -116,13 +146,19 @@ internal fun PetHero(
 @Composable
 private fun CelebrationEffects(
     pet: PetAnimator,
+    stage: PetStage,
+    petContributions: Int,
     scroll: ScrollState,
     celebration: Celebration?,
     levelUp: Int?,
     onCelebrationShown: () -> Unit,
+    onHoldStage: (HeldStage?) -> Unit,
+    onRevealGrowth: (Celebration) -> Unit,
     say: (Reply) -> Unit,
 ) {
     val haptics = LocalHapticFeedback.current
+    val latestStage by rememberUpdatedState(stage)
+    val latestContributions by rememberUpdatedState(petContributions)
     // Outlives the effect below, which restarts when the celebration is marked as shown.
     val scope = rememberCoroutineScope()
     // Scoring commits takes longer than loading, so a level-up can arrive while the pet is still eating or cheering.
@@ -143,16 +179,39 @@ private fun CelebrationEffects(
 
     LaunchedEffect(celebration) {
         val news = celebration ?: return@LaunchedEffect
-        delay(SETTLE_MS)
+        val oldStage = news.previousStage?.takeIf { !news.hatched }
+        if (oldStage != null) {
+            onHoldStage(
+                HeldStage(
+                    stage = oldStage,
+                    contributions = (latestContributions - news.newContributions).coerceAtLeast(oldStage.minContribs),
+                ),
+            )
+        }
         perform {
+            delay(SETTLE_MS)
             if (news.newContributions > 0) {
                 val seconds = pet.munch(news.newContributions)
                 say(Reply(if (news.newContributions == 1) "Yum! A new contribution." else "Yum! ${news.newContributions} new contributions.", 3400))
                 delay((seconds * 1000).toLong())
             }
+            if (oldStage != null) {
+                val chargeSeconds = pet.prepareGrowth()
+                delay((chargeSeconds * 1000).toLong())
+                val targetStage = latestStage
+                onRevealGrowth(news)
+                val revealSeconds = pet.finishGrowth(targetStage)
+                haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                say(Reply(targetStage.growthLine(), GROW_SPEECH_MS))
+                onCelebrationShown()
+                delay((revealSeconds * 1000).toLong())
+            }
             if (news.goals.isNotEmpty()) cheer(news.goals.cheerLine())
         }
-        onCelebrationShown()
+        if (oldStage == null) {
+            delay(SETTLE_MS)
+            onCelebrationShown()
+        }
     }
     LaunchedEffect(levelUp) {
         val level = levelUp ?: return@LaunchedEffect
@@ -196,19 +255,29 @@ private fun List<Goal>.cheerLine(): String {
     return "Goal reached! ${goal.target} ${goal.kind.unit} $period."
 }
 
+private fun PetStage.growthLine(): String = when (this) {
+    PetStage.EGG       -> "Something moved in there!"
+    PetStage.SPROUT    -> "I'm a sprout now!"
+    PetStage.HATCHLING -> "I grew into a hatchling!"
+    PetStage.FLEDGLING -> "Look at me! I'm a fledgling now!"
+    PetStage.ELDER     -> "An elder at last! Look how far we've come."
+}
+
 private fun PetReaction.line(name: String): String = when (this) {
-    PetReaction.HOP       -> "Boing!"
-    PetReaction.FLIP      -> "Did you see that flip?"
-    PetReaction.WAVE      -> "Hi, $name!"
-    PetReaction.GIGGLE    -> "Hehe, that tickles!"
-    PetReaction.INK       -> "Oops. I inked a little."
-    PetReaction.DIZZY     -> "Whoa... the room is spinning."
-    PetReaction.PETTED    -> "Mmm, right there."
-    PetReaction.PEEK      -> "Five more minutes..."
-    PetReaction.WAKE      -> "I'm up! I'm up!"
-    PetReaction.EGG_ROCK  -> "Something moved in there!"
-    PetReaction.EGG_HOP   -> "It knocked back!"
-    PetReaction.EGG_CRACK -> "Crack!"
-    PetReaction.MUNCH     -> "Yum!"
-    PetReaction.CHEER     -> "We did it!"
+    PetReaction.HOP         -> "Boing!"
+    PetReaction.FLIP        -> "Did you see that flip?"
+    PetReaction.WAVE        -> "Hi, $name!"
+    PetReaction.GIGGLE      -> "Hehe, that tickles!"
+    PetReaction.INK         -> "Oops. I inked a little."
+    PetReaction.DIZZY       -> "Whoa... the room is spinning."
+    PetReaction.PETTED      -> "Mmm, right there."
+    PetReaction.PEEK        -> "Five more minutes..."
+    PetReaction.WAKE        -> "I'm up! I'm up!"
+    PetReaction.EGG_ROCK    -> "Something moved in there!"
+    PetReaction.EGG_HOP     -> "It knocked back!"
+    PetReaction.EGG_CRACK   -> "Crack!"
+    PetReaction.MUNCH       -> "Yum!"
+    PetReaction.CHEER       -> "We did it!"
+    PetReaction.GROW_CHARGE -> "Whoa, I'm glowing!"
+    PetReaction.GROW_REVEAL -> "Look how much I grew!"
 }

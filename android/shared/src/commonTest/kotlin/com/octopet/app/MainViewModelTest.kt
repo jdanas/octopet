@@ -230,6 +230,99 @@ class MainViewModelTest {
         assertNull(state.celebration)
     }
 
+    @Test fun crossingNextStageBoundaryReportsPreviousStageOnce() = onMain {
+        store.pets["octo"] = PetProfile(today(), variantSeed = 1)
+        store.goals = listOf(Goal(GoalKind.WEEK_CONTRIBUTIONS, 51))
+        today = 49
+        val initial = viewModel()
+        assertNull(initial.until(loaded(1)).celebration)
+        assertEquals(PetStage.SPROUT, initial.state.value.appState.stage)
+        initial.close()
+
+        // Crossing 49 -> 50 moves from sprout to hatchling without hatching the egg again.
+        today = 50
+        val boundary = viewModel()
+        assertEquals(
+            Celebration(newContributions = 1, goals = emptyList(), hatched = false, previousStage = PetStage.SPROUT),
+            boundary.until(loaded(2)).celebration,
+        )
+        boundary.close()
+
+        // Crossing 49 -> 52 with a goal reached reports growth alongside the goal, and plays once after reopening.
+        today = 52
+        val vm = viewModel()
+        assertEquals(
+            Celebration(newContributions = 3, goals = store.goals!!, hatched = false, previousStage = PetStage.SPROUT),
+            vm.until(loaded(3)).celebration,
+        )
+        vm.celebrationShown()
+        yield()
+        vm.until { it.celebration == null }
+        vm.close()
+
+        val reopened = viewModel()
+        val afterReopen = reopened.until(loaded(4))
+        assertEquals(PetStage.HATCHLING, afterReopen.appState.stage)
+        assertNull(afterReopen.celebration, "growth celebration must not repeat after reopening")
+    }
+
+    @Test fun noStageChangeReportsNoPreviousStage() = onMain {
+        store.pets["octo"] = PetProfile(today(), variantSeed = 1)
+        today = 50
+        val vm = viewModel()
+        vm.until(loaded(1))
+
+        today = 55
+        vm.refresh()
+        assertEquals(
+            Celebration(newContributions = 5, goals = emptyList(), hatched = false, previousStage = null),
+            vm.until(loaded(2)).celebration,
+        )
+        vm.celebrationShown()
+        vm.refresh()
+        assertNull(vm.until(loaded(3)).celebration)
+    }
+
+    @Test fun firstDayHatchAboveSproutDoesNotAlsoReportGrowth() = onMain {
+        today = 60
+        val state = viewModel().until(loaded(1))
+        assertEquals(PetStage.HATCHLING, state.appState.stage)
+        assertEquals(
+            Celebration(newContributions = 60, goals = emptyList(), hatched = true, previousStage = null),
+            state.celebration,
+        )
+    }
+
+    @Test fun passingSeveralStagesAtOnceGoesStraightToNewest() = onMain {
+        store.pets["octo"] = PetProfile(today(), variantSeed = 1)
+        today = 49
+        val initial = viewModel()
+        initial.until(loaded(1))
+        initial.close()
+
+        today = 210
+        val vm = viewModel()
+        val state = vm.until(loaded(2))
+        assertEquals(PetStage.FLEDGLING, state.appState.stage)
+        assertEquals(
+            Celebration(newContributions = 161, goals = emptyList(), hatched = false, previousStage = PetStage.SPROUT),
+            state.celebration,
+        )
+        vm.celebrationShown()
+        yield()
+        vm.close()
+
+        val reopened = viewModel()
+        assertNull(reopened.until(loaded(3)).celebration)
+
+        // Jumping all the way to elder also reports the single previous stage directly.
+        val elder = AppState(stage = PetStage.ELDER, petContributions = 520)
+        assertEquals(
+            Celebration(newContributions = 471, goals = emptyList(), hatched = false, previousStage = PetStage.SPROUT),
+            celebrationSince(Seen(49, emptySet()), emptyList(), elder),
+        )
+    }
+
     @Test fun loweringATargetIsNotAnAchievement() = onMain {
         store.goals = listOf(Goal(GoalKind.WEEK_CONTRIBUTIONS, 50))
         today = 3

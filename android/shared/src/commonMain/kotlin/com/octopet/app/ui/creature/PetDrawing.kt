@@ -31,6 +31,11 @@ internal fun DrawScope.drawPet(pet: PetAnimator, stage: PetStage, mood: PetMood,
         drawOval(Color.Black.copy(alpha = 0.1f), topLeft = Offset(100f - w / 2f, GROUND - 5f), size = Size(w, 11f))
     }
     pet.particles.forEach { if (it.kind == ParticleKind.INK) drawParticle(it) }
+    if (pet.growGlow > 0.01f) {
+        val g = pet.growGlow
+        drawCircle(CrownGoldLight.copy(alpha = g * 0.30f), radius = 56f + g * 34f, center = Offset(100f, 112f))
+        drawCircle(v.belly.copy(alpha = g * 0.40f), radius = 38f + g * 24f, center = Offset(100f, 112f))
+    }
 
     val stretch = (pet.squash.value + sin(pet.time * if (pet.asleep) 1.7f else 2.6f) * 0.018f).coerceIn(-0.4f, 0.4f)
     withTransform({
