@@ -12,6 +12,8 @@ android/keystore.properties
 keystore.properties
 *.jks
 *.keystore
+*.p12
+*.pfx
 android/.idea/
 android/*.iml
 android/**/*.iml

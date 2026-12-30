@@ -76,7 +76,7 @@ Gradle chooses the release signing key in this order:
 
 3. Debug key when neither source is present, so pull request checks can build and install release outputs without secrets. Google Play refuses debug-signed uploads.
 
-Do not commit keystores or `keystore.properties` files. `.gitignore` excludes `*.jks`, `*.keystore`, and `keystore.properties`.
+Do not commit keystores or `keystore.properties` files. `.gitignore` excludes `*.jks`, `*.keystore`, `*.p12`, `*.pfx`, and `keystore.properties`.
 
 For Google Play uploads, run the **Android release** workflow (`.github/workflows/android-release.yml`) by hand from `main`. That workflow runs in the `play-internal` GitHub environment, decodes `UPLOAD_KEYSTORE_BASE64`, signs `:app:bundleRelease` with `UPLOAD_KEYSTORE_PASSWORD`, checks the bundle certificate against `UPLOAD_CERT_SHA256`, verifies 64-bit native library alignment, and uploads the AAB as a workflow artifact.
 
