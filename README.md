@@ -53,16 +53,34 @@ In GitHub Actions, the `android` job builds and uploads an installable debug APK
 
 #### Release build for Google Play
 
-`:app:bundleRelease` builds `app/build/outputs/bundle/release/app-release.aab`. It is signed with the upload key described in `android/keystore.properties`, which git ignores:
+Build a release APK and Android App Bundle with R8 shrinking enabled:
 
-```properties
-storeFile=/path/to/octopet-upload.jks
-storePassword=…
-keyAlias=upload
-keyPassword=…
+```sh
+cd android
+./gradlew :app:assembleRelease :app:bundleRelease
 ```
 
-Without that file it is signed with the debug key, which works for testing but which Google Play refuses. Raise `versionCode` in `app/build.gradle.kts` for every upload.
+The outputs are `android/app/build/outputs/apk/release/app-release.apk` and `android/app/build/outputs/bundle/release/app-release.aab`.
+
+Gradle chooses the release signing key in this order:
+
+1. Environment variables `UPLOAD_KEYSTORE_FILE` and `UPLOAD_KEYSTORE_PASSWORD` (alias `upload`), used by CI. Set both variables or neither; setting only one fails the build.
+2. Fallback `android/keystore.properties` for local signed builds:
+
+   ```properties
+   storeFile=/path/to/octopet-upload.jks
+   storePassword=…
+   keyAlias=upload
+   keyPassword=…
+   ```
+
+3. Debug key when neither source is present, so pull request checks can build and install release outputs without secrets. Google Play refuses debug-signed uploads.
+
+Do not commit keystores or `keystore.properties` files. `.gitignore` excludes `*.jks`, `*.keystore`, and `keystore.properties`.
+
+For Google Play uploads, run the **Android release** workflow (`.github/workflows/android-release.yml`) by hand from `main`. That workflow runs in the `play-internal` GitHub environment, decodes `UPLOAD_KEYSTORE_BASE64`, signs `:app:bundleRelease` with `UPLOAD_KEYSTORE_PASSWORD`, checks the bundle certificate against `UPLOAD_CERT_SHA256`, verifies 64-bit native library alignment, and uploads the AAB as a workflow artifact.
+
+Before every Google Play upload, raise `appVersionCode` by 1 in `android/gradle.properties` in a pull request. Google Play never allows reusing a version code. `versionName` stays in `android/app/build.gradle.kts`.
 
 ### iOS
 
