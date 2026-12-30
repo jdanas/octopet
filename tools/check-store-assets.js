@@ -10,6 +10,7 @@ const storeDir = path.join(root, 'store');
 const allowMissingScreenshots = process.argv.includes('--allow-missing-screenshots');
 const errors = [];
 const fail = msg => errors.push(msg);
+const EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/;
 
 function readPngInfo(filePath) {
   const buf = fs.readFileSync(filePath);
@@ -154,7 +155,7 @@ if (!fs.existsSync(listingPath)) {
   if (!listing.includes('13+')) {
     fail('store/listing.md must specify target audience 13+');
   }
-  if (/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/.test(listing)) {
+  if (EMAIL_RE.test(listing)) {
     fail('store/listing.md must not invent a contact email address');
   }
 
@@ -175,6 +176,7 @@ if (!fs.existsSync(formsPath)) {
   fail('missing store/forms.md');
 } else {
   const forms = fs.readFileSync(formsPath, 'utf8');
+  const formsErrBefore = errors.length;
   if (!forms.includes('https://jdanas.github.io/octopet/privacy.html')) {
     fail('store/forms.md must include https://jdanas.github.io/octopet/privacy.html');
   }
@@ -190,7 +192,12 @@ if (!fs.existsSync(formsPath)) {
   if (!forms.includes('GitHub') || !forms.includes('Demo mode')) {
     fail('store/forms.md must describe GitHub sign-in and Demo mode');
   }
-  console.log('OK store/forms.md: draft marker, live privacy URL, GitHub issues URL, 13+ audience, GitHub & Demo mode present');
+  if (EMAIL_RE.test(forms)) {
+    fail('store/forms.md must not contain an email address');
+  }
+  if (errors.length === formsErrBefore) {
+    console.log('OK store/forms.md: draft marker, live privacy URL, GitHub issues URL, 13+ audience, GitHub & Demo mode, no email');
+  }
 }
 
 // 5) Confirm Android and iOS build configs do not pack store/

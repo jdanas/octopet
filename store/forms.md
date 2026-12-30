@@ -22,5 +22,5 @@
 
 - **Play Console app entry:** Octo-pet already exists in Play Console under package name `com.kadelabs.octopet`.
 - **Upload key:** Octo-pet uses its own upload key, separate from Skyetato's (configured outside this PR).
-- **Internal testing:** First tester is Kade (`rekanas@gmail.com`). Internal testing supports up to 100 testers.
+- **Internal testing:** First tester is Kade (`<Kade's Play tester email>`). Internal testing supports up to 100 testers.
 - **Before production:** If Play Console applies post-13 Nov 2023 personal developer account rules to this account, production access requires a closed test with at least 12 testers opted in continuously for 14 days (internal testing time does not count toward the 14-day closed test window).
