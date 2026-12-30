@@ -9,7 +9,9 @@ android/build/
 android/app/build/
 android/local.properties
 android/keystore.properties
+keystore.properties
 *.jks
+*.keystore
 android/.idea/
 android/*.iml
 android/**/*.iml
