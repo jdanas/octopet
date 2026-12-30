@@ -86,4 +86,4 @@ Regenerate the store icon and feature graphic with `node tools/export-store-grap
 | `store/screenshots/02-home.png` | 1080 x 1920 portrait, 24-bit RGB PNG, no alpha: Home screen with hatched pet and XP | Captured in CI (demo mode) |
 | `store/screenshots/03-goals.png` | 1080 x 1920 portrait, 24-bit RGB PNG, no alpha: Weekly target ring and custom goals | Captured in CI (demo mode) |
 | `store/screenshots/04-badges.png` | 1080 x 1920 portrait, 24-bit RGB PNG, no alpha: Achievements and earned badges grid | Captured in CI (demo mode) |
-| `store/screenshots/05-profile.png` | 1080 x 1920 portrait, 24-bit RGB PNG, no alpha: Profile stats, pet card action, and breakdown | Captured in CI (demo mode) |
+| `store/screenshots/05-profile.png` | 1080 x 1920 portrait, 24-bit RGB PNG, no alpha: Profile pet, stage badge, Share pet card action, and stat tiles | Captured in CI (demo mode) |
