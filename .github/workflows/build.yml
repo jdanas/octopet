@@ -44,9 +44,21 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Build app and device test APK
-        run: ./gradlew :app:assembleDebug :app:assembleRelease :shared:packageAndroidDeviceTest
+      - name: Build app, release bundle, and device test APK
+        run: ./gradlew :app:assembleDebug :app:assembleRelease :app:bundleRelease :shared:packageAndroidDeviceTest
         working-directory: android
+      - name: Check release APK and bundle
+        run: |
+          .github/scripts/check-release-apk.sh android/app/build/outputs/apk/release/app-release.apk
+          aab=android/app/build/outputs/bundle/release/app-release.aab
+          test -s "$aab"
+          python3 .github/scripts/check-elf-16k.py "$aab"
+          if .github/scripts/verify-aab-cert.sh "$aab" "0000000000000000000000000000000000000000000000000000000000000000"; then
+            echo "ERROR: verify-aab-cert.sh unexpectedly accepted a mismatched fingerprint" >&2
+            exit 1
+          fi
+          debug_sha256=$(LC_ALL=C keytool -printcert -jarfile "$aab" | awk '/^[[:space:]]*SHA256:/ {print $2}')
+          .github/scripts/verify-aab-cert.sh "$aab" "$debug_sha256"
       - name: Run emulator checks
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
